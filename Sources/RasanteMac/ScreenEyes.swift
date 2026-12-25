@@ -46,12 +46,10 @@ public enum ScreenEyes {
     guard isAllowed else { throw SightRefused.notAllowed }
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
     if showsPasswords(content.windows.map { (app: $0.owningApplication?.bundleIdentifier ?? "", frame: $0.frame) }) { throw SightRefused.passwords }
-    let hidden = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier || SafetyPolicy().blocks(app: $0.bundleIdentifier) }
-    let ownWindows = content.windows.filter { $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier && $0.windowLayer == 0 }
     guard let screen = content.displays.max(by: { $0.frame.shared(with: window) < $1.frame.shared(with: window) }) else { throw SightRefused.failed }
     let area = window.intersection(screen.frame).integral
     guard !area.isEmpty else { throw SightRefused.failed }
-    let filter = SCContentFilter(display: screen, excludingApplications: hidden, exceptingWindows: ownWindows)
+    let filter = filter(for: screen, in: content)
     return try await FrameFeed.start(filter, area: area, cropping: screen.frame)
   }
 
@@ -63,14 +61,11 @@ public enum ScreenEyes {
       let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
       let windows = content.windows.map { (app: $0.owningApplication?.bundleIdentifier ?? "", frame: $0.frame) }
       if showsPasswords(windows) { throw SightRefused.passwords }
-      // O app de senhas que abrir neste instante também fica de fora da foto. Do Rasante, só a janela de ajustes aparece.
-      let hidden = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier || SafetyPolicy().blocks(app: $0.bundleIdentifier) }
-      let ownWindows = content.windows.filter { $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier && $0.windowLayer == 0 }
       guard !content.displays.isEmpty else { throw SightRefused.failed }
       let shots = choose(content.displays.map(\.frame)).map { (display: content.displays[$0.screen], area: $0.area) }
       let photos = try await withThrowingTaskGroup(of: (Int, ScreenPhoto).self) { group in
         for (index, shot) in shots.enumerated() {
-          let filter = SCContentFilter(display: shot.display, excludingApplications: hidden, exceptingWindows: ownWindows)
+          let filter = filter(for: shot.display, in: content)
           group.addTask { (index, try await photo(of: filter, frame: shot.display.frame, area: shot.area, mouse: mouse, scale: scale)) }
         }
         return try await group.reduce(into: []) { $0.append($1) }.sorted { $0.0 < $1.0 }.map(\.1)
@@ -85,6 +80,38 @@ public enum ScreenEyes {
       log.notice("sem foto: \(error.localizedDescription, privacy: .public)")
       throw SightRefused.failed
     }
+  }
+
+  struct Listed: Equatable {
+    let id: CGWindowID, app: String, owner: pid_t, layer: Int
+  }
+
+  /// O app de senhas que abrir neste instante também fica de fora da foto. Do Rasante, só a janela de ajustes aparece.
+  private static func filter(for display: SCDisplay, in content: SCShareableContent) -> SCContentFilter {
+    let own = ProcessInfo.processInfo.processIdentifier
+    guard !hasTwin else {
+      let hidden = hidden(listed(content.windows), from: own)
+      return SCContentFilter(display: display, excludingWindows: content.windows.filter { hidden.contains($0.windowID) })
+    }
+    let apps = content.applications.filter { $0.processID == own || SafetyPolicy().blocks(app: $0.bundleIdentifier) }
+    return SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: content.windows.filter { $0.owningApplication?.processID == own && $0.windowLayer == 0 })
+  }
+
+  static func hidden(_ windows: [Listed], from own: pid_t) -> Set<CGWindowID> {
+    Set(windows.filter { $0.owner == own && $0.layer != 0 || SafetyPolicy().blocks(app: $0.app) }.map(\.id))
+  }
+
+  private static var hasTwin: Bool {
+    guard let app = Bundle.main.bundleIdentifier else { return false }
+    return NSRunningApplication.runningApplications(withBundleIdentifier: app).contains { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+  }
+
+  private static func listed(_ windows: [SCWindow]) -> [Listed] {
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let owners = Dictionary(all.compactMap { window in
+      (window[kCGWindowNumber as String] as? CGWindowID).flatMap { id in (window[kCGWindowOwnerPID as String] as? pid_t).map { (id, $0) } }
+    }, uniquingKeysWith: { first, _ in first })
+    return windows.map { Listed(id: $0.windowID, app: $0.owningApplication?.bundleIdentifier ?? "", owner: owners[$0.windowID] ?? $0.owningApplication?.processID ?? 0, layer: $0.windowLayer) }
   }
 
   static func showsPasswords(_ windows: [(app: String, frame: CGRect)]) -> Bool {

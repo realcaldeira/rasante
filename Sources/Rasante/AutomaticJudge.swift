@@ -10,10 +10,10 @@ extension Contestant {
     }
   }
 
-  var opening: [Typist.Key] {
+  var opening: [Typist.Move] {
     switch self {
-    case .rasante: [.rightOption]
-    case .skydive: [.combo("cmd+d"), .combo("ctrl+space"), .combo("cmd+d")]
+    case .rasante: [.tap(.rightOption)]
+    case .skydive: [.reveal(.combo("ctrl+space")), .launch, .toggle(.combo("cmd+d"))]
     }
   }
 }

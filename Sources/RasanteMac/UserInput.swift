@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 /// O que você faz no teclado e no mouse, sem contar os eventos que o próprio Rasante cria.
 @MainActor public final class UserInput {
@@ -11,6 +12,7 @@ import AppKit
   /// Só enquanto o Rasante mexe no Mac a sua mão no mouse o interrompe. Esc interrompe sempre.
   public var isWatchingMouse = false { didSet { travelled = 0 } }
 
+  private static let log = Logger(subsystem: "local.rasante", category: "pedido")
   private static let rightOption: UInt16 = 61
   private static let escape: UInt16 = 53
   /// Um esbarrão no mouse não interrompe.
@@ -21,6 +23,8 @@ import AppKit
   private var isTapping = false
 
   public init() {}
+
+  public static var mouseMoves: UInt32 { CGEventSource.counterForEventType(.hidSystemState, eventType: .mouseMoved) }
 
   public func start() {
     let events: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .mouseMoved, .leftMouseDragged]
@@ -38,16 +42,21 @@ import AppKit
       isTapping = isDown
     case .keyDown:
       isTapping = false
-      event.keyCode == Self.escape ? onInterrupt() : onTyping()
+      event.keyCode == Self.escape ? interrupt(by: "Esc") : onTyping()
     case .leftMouseDown, .rightMouseDown:
       isTapping = false
       if let place = event.cgEvent?.location { onClick(place) }
-      if isWatchingMouse { onInterrupt() }
+      if isWatchingMouse { interrupt(by: "clique") }
     case .mouseMoved, .leftMouseDragged:
       guard isWatchingMouse else { return }
       travelled += hypot(event.deltaX, event.deltaY)
-      if travelled > Self.deliberateMove { onInterrupt() }
+      if travelled > Self.deliberateMove { interrupt(by: "mouse") }
     default: break
     }
+  }
+
+  private func interrupt(by cause: String) {
+    if isWatchingMouse { Self.log.notice("interrompido: \(cause, privacy: .public)") }
+    onInterrupt()
   }
 }

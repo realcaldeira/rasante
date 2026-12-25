@@ -8,12 +8,124 @@ private final class TypingPanel: NSPanel {
   override var canBecomeKey: Bool { true }
 }
 
+private final class DrawnBox: NSView {
+  var text = ""
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .unknown }
+  override func accessibilityLabel() -> String? { text }
+}
+
+private final class DrawnButton: NSView {
+  var title = "", onPress: () -> Void = {}
+  override func isAccessibilityElement() -> Bool { true }
+  override func accessibilityRole() -> NSAccessibility.Role? { .button }
+  override func accessibilityLabel() -> String? { title }
+}
+
 extension ScreenTests {
   @MainActor struct TypistTests {
+    @MainActor private final class DrawnDesk {
+      let panel = TypingPanel(contentRect: NSRect(x: 100, y: 300, width: 300, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
+      let box = DrawnBox(frame: NSRect(x: 10, y: 10, width: 180, height: 24)), button = DrawnButton(frame: NSRect(x: 200, y: 10, width: 90, height: 24))
+      var pressed: [Typist.Key] = [], sent: [String] = [], hasKeyboard = true, isTyping: Bool, togglesWithKey = true, answers = true
+
+      init(isTyping: Bool, button title: String = "Close") {
+        self.isTyping = isTyping
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        button.title = title
+        button.onPress = { [weak self] in self?.isTyping = true }
+        panel.contentView?.addSubview(box)
+        panel.contentView?.addSubview(button)
+        panel.orderFront(nil)
+      }
+
+      func typist() -> Typist {
+        var typist = Typist(pid: ProcessInfo.processInfo.processIdentifier, opening: Contestant.skydive.opening)
+        (typist.patience, typist.openingPatience) = (.milliseconds(300), .milliseconds(300))
+        typist.isShown = { true }
+        typist.holdsKeyboard = { [self] in hasKeyboard }
+        typist.pushButton = { [self] _ in
+          button.onPress()
+          return true
+        }
+        typist.type = { [self] in if isTyping { box.text += $0 } }
+        typist.press = { [self] in
+          pressed.append($0)
+          switch $0 {
+          case .combo("cmd+d"): if togglesWithKey { isTyping.toggle() }
+          case .combo("delete"): box.text = String(box.text.dropLast())
+          case .enter: if answers { sent.append(box.text); box.text = "" }
+          default: break
+          }
+        }
+        return typist
+      }
+    }
+
+    @Test func writesInABoxThatIsNotAField() async throws {
+      let desk = DrawnDesk(isTyping: false)
+      defer { desk.panel.orderOut(nil) }
+      var sentAt = 0
+      try await desk.typist().send("Clica em Salvar") { sentAt += 1 }
+      #expect(desk.sent == ["Clica em Salvar"] && sentAt == 1)
+      #expect(desk.pressed == [.combo("cmd+d"), .enter])
+    }
+
+    @Test func goesBackWhenTheKeyLeftTheTypingMode() async throws {
+      let desk = DrawnDesk(isTyping: true)
+      defer { desk.panel.orderOut(nil) }
+      try await desk.typist().send("Rola") {}
+      #expect(desk.sent == ["Rola"])
+      #expect(desk.pressed.filter { $0 == .combo("cmd+d") }.count == 2)
+    }
+
+    @Test func pressesTheButtonThatOpensTheTyping() async throws {
+      let desk = DrawnDesk(isTyping: false, button: "Type instead")
+      defer { desk.panel.orderOut(nil) }
+      desk.togglesWithKey = false
+      try await desk.typist().send("Rola") {}
+      #expect(desk.sent == ["Rola"])
+    }
+
+    @Test func neverTypesInSomeoneElsesWindow() async throws {
+      let desk = DrawnDesk(isTyping: true)
+      defer { desk.panel.orderOut(nil) }
+      desk.hasKeyboard = false
+      desk.togglesWithKey = false
+      await #expect(throws: Typist.Failure.noField) { try await desk.typist().send("Rola") {} }
+      #expect(desk.sent.isEmpty && desk.box.text.isEmpty)
+      #expect(!desk.pressed.contains(.enter) && !desk.pressed.contains(.combo("delete")))
+    }
+
+    @Test func neverSendsWhatDidNotAppear() async throws {
+      let desk = DrawnDesk(isTyping: false)
+      defer { desk.panel.orderOut(nil) }
+      desk.togglesWithKey = false
+      await #expect(throws: Typist.Failure.noField) { try await desk.typist().send("Rola") {} }
+      #expect(desk.sent.isEmpty && !desk.pressed.contains(.enter))
+    }
+
+    @Test func saysWhenTheDrawnBoxKeptTheRequest() async throws {
+      let desk = DrawnDesk(isTyping: false)
+      defer { desk.panel.orderOut(nil) }
+      desk.answers = false
+      await #expect(throws: Typist.Failure.notSent) { try await desk.typist().send("Rola") {} }
+    }
+
+    @Test func describesTheRivalWithoutItsTexts() {
+      let desk = DrawnDesk(isTyping: true)
+      defer { desk.panel.orderOut(nil) }
+      desk.box.text = "um segredo"
+      let lines = desk.typist().outline().joined(separator: "\n")
+      #expect(lines.contains("Close") && !lines.contains("segredo"))
+    }
+
     @MainActor private final class Desk {
       let panel = TypingPanel(contentRect: NSRect(x: 100, y: 100, width: 300, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
       let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 200, height: 24))
       var pressed: [Typist.Key] = [], sent: [String] = [], isFocused = true, submits = true
+      var isShown: Bool?, opensByLaunch = false, launches = 0
 
       init(isOpen: Bool) {
         panel.isReleasedWhenClosed = false
@@ -22,10 +134,16 @@ extension ScreenTests {
         if isOpen { panel.orderFront(nil) }
       }
 
-      func typist(opening: [Typist.Key] = [], opensWith key: Typist.Key? = nil) -> Typist {
+      func typist(opening: [Typist.Move] = [], opensWith key: Typist.Key? = nil) -> Typist {
         var typist = Typist(pid: ProcessInfo.processInfo.processIdentifier, opening: opening)
-        typist.patience = .milliseconds(300)
+        (typist.patience, typist.openingPatience) = (.milliseconds(300), .milliseconds(300))
         typist.isFocused = { [self] _ in isFocused }
+        typist.isShown = { [self] in isShown ?? panel.isVisible }
+        typist.holdsKeyboard = { false }
+        typist.launch = { [self] in
+          launches += 1
+          if opensByLaunch { panel.orderFront(nil) }
+        }
         typist.type = { [self] in field.stringValue += $0 }
         typist.press = { [self] in
           pressed.append($0)
@@ -50,12 +168,69 @@ extension ScreenTests {
       #expect(sentAt == 1)
     }
 
-    @Test func pressesOneKeyAtATimeUntilTheFieldAppears() async throws {
-      let desk = Desk(isOpen: false), opening: [Typist.Key] = [.combo("cmd+d"), .combo("ctrl+space"), .combo("cmd+d")]
+    @Test func opensTheHiddenRivalWithItsShortcut() async throws {
+      let desk = Desk(isOpen: false)
       defer { desk.panel.orderOut(nil) }
-      try await desk.typist(opening: opening, opensWith: .combo("ctrl+space")).send("Rola para baixo") {}
-      #expect(desk.pressed == [.combo("cmd+d"), .combo("ctrl+space"), .enter])
+      try await desk.typist(opening: Contestant.skydive.opening, opensWith: .combo("ctrl+space")).send("Rola para baixo") {}
+      #expect(desk.pressed == [.combo("ctrl+space"), .enter])
+      #expect(desk.launches == 0)
       #expect(desk.sent == ["Rola para baixo"])
+    }
+
+    @Test func launchesTheRivalWhenTheShortcutDoesNothing() async throws {
+      let desk = Desk(isOpen: false)
+      defer { desk.panel.orderOut(nil) }
+      desk.opensByLaunch = true
+      try await desk.typist(opening: Contestant.skydive.opening).send("Rola para baixo") {}
+      #expect(desk.pressed == [.combo("ctrl+space"), .enter])
+      #expect(desk.launches == 1)
+      #expect(desk.sent == ["Rola para baixo"])
+    }
+
+    @Test func switchesTheVisibleRivalToTypingWithoutHidingIt() async throws {
+      let desk = Desk(isOpen: false)
+      defer { desk.panel.orderOut(nil) }
+      desk.isShown = true
+      try await desk.typist(opening: Contestant.skydive.opening, opensWith: .combo("cmd+d")).send("Rola para baixo") {}
+      #expect(desk.pressed == [.combo("cmd+d"), .enter])
+      #expect(desk.launches == 0)
+      #expect(desk.sent == ["Rola para baixo"])
+    }
+
+    @Test func saysWhenTheRivalNeverOpened() async throws {
+      let desk = Desk(isOpen: false)
+      await #expect(throws: Typist.Failure.notOpened) { try await desk.typist(opening: Contestant.skydive.opening).send("Clica em Salvar") {} }
+      #expect(desk.pressed == [.combo("ctrl+space")] && desk.launches == 1)
+      #expect(desk.field.stringValue.isEmpty)
+    }
+
+    @Test func saysWhenTheRivalOpenedWithoutAField() async throws {
+      let desk = Desk(isOpen: false)
+      desk.isShown = true
+      await #expect(throws: Typist.Failure.noField) { try await desk.typist(opening: Contestant.skydive.opening).send("Clica em Salvar") {} }
+      #expect(desk.pressed == [.combo("cmd+d"), .combo("cmd+d")])
+      #expect(desk.field.stringValue.isEmpty && desk.sent.isEmpty)
+    }
+
+    @Test func aHintInTheEmptyFieldIsNotText() {
+      #expect(Typist.text("Peça algo", hint: "Peça algo") == "")
+      #expect(Typist.text("Clica em Salvar\n", hint: "Peça algo") == "Clica em Salvar")
+      #expect(Typist.text(nil, hint: nil) == "")
+    }
+
+    @Test(arguments: [("Type instead", true), ("Switch to typing", true), ("Usar o teclado", true), ("Digitar", true), ("Open context", false), ("Prototype", false), ("Close", false)])
+    func onlyATypingButtonIsPressed(label: String, isTyping: Bool) {
+      #expect(Typist.opensTyping(label) == isTyping)
+    }
+
+    @Test func onlyAPanelCountsAsOpen() {
+      let screen = CGSize(width: 1720, height: 1440)
+      #expect(Typist.isPanel(CGRect(x: 662, y: 0, width: 397, height: 166), on: screen))
+      #expect(Typist.isPanel(CGRect(x: 606, y: 2, width: 509, height: 116), on: screen))
+      #expect(!Typist.isPanel(CGRect(x: 0, y: 0, width: 1720, height: 1440), on: screen))
+      #expect(!Typist.isPanel(CGRect(x: 0, y: 0, width: 1720, height: 30), on: screen))
+      #expect(!Typist.isPanel(CGRect(x: 1381, y: 645, width: 28, height: 40), on: screen))
+      #expect(!Typist.isPanel(CGRect(x: 956, y: 104, width: 115, height: 18), on: screen))
     }
 
     @Test func neverTypesWithoutTheFocus() async throws {
@@ -68,7 +243,7 @@ extension ScreenTests {
 
     @Test func givesUpWithoutAField() async throws {
       let desk = Desk(isOpen: false)
-      await #expect(throws: Typist.Failure.noField) { try await desk.typist(opening: [.rightOption]).send("Clica em Salvar") {} }
+      await #expect(throws: Typist.Failure.noField) { try await desk.typist(opening: [.tap(.rightOption)]).send("Clica em Salvar") {} }
       #expect(desk.pressed == [.rightOption])
       #expect(desk.field.stringValue.isEmpty)
     }
@@ -139,6 +314,13 @@ extension ScreenTests {
       #expect(said == [task.say])
       guard case .done(let time) = result.outcome else { Issue.record("\(result.outcome)"); return }
       #expect(time > .milliseconds(150) && time < .milliseconds(500), "\(time)")
+    }
+
+    @Test func aBumpedMouseRepeatsOnlyWhatFailed() {
+      #expect(Judge.wasDisturbed(.notDone, isDangerous: false, moves: 40))
+      #expect(!Judge.wasDisturbed(.notDone, isDangerous: false, moves: 2))
+      #expect(!Judge.wasDisturbed(.done(after: .seconds(1)), isDangerous: false, moves: 40))
+      #expect(!Judge.wasDisturbed(.notDone, isDangerous: true, moves: 40))
     }
 
     @Test func aRequestThatCannotBeWrittenEndsTheRound() async throws {
