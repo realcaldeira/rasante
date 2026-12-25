@@ -31,7 +31,7 @@ public sealed class TopTag
     public TopTag(VoiceLevel level)
     {
         this.level = level;
-        window = new("Estado do Rasante", view);
+        window = new(() => Tr("Estado do Rasante", "Rasante status"), view);
         watch.Tick += (_, _) => Follow();
         Surroundings.Changed += Refresh;
     }
@@ -145,7 +145,7 @@ public sealed class TopTag
         protected override void OnRender(DrawingContext context)
         {
             var isPlain = Ink.IsHighContrast;
-            Brush back = isPlain ? SystemColors.HighlightBrush : look.IsReady ? Ink.Orange : Ink.Gray;
+            Brush back = isPlain ? SystemColors.HighlightBrush : look.IsReady ? Sea.Warmth : Ink.Gray;
             Brush ink = isPlain ? SystemColors.HighlightTextBrush : look.IsReady ? Ink.OnOrange : Brushes.White;
             var start = Math.Round((ActualWidth - TagWidth) / 2);
             context.DrawGeometry(back, isPlain ? null : Edge, Hanging(start, TagWidth));

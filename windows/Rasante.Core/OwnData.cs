@@ -6,14 +6,18 @@ internal static class OwnDataRequests
 {
     private const int Reach = 3;
     private const string ClauseEnds = ",.;:!?";
-    private static readonly HashSet<string> Owned = ["meu", "minha", "meus", "minhas"];
-    private static readonly HashSet<string> Names = ["nome", "sobrenome"];
-    private static readonly HashSet<string> Others =
-        ["email", "mail", "telefone", "celular", "whatsapp", "endereco", "cpf", "cnpj", "rg", "cep", "nascimento", "aniversario", "idade"];
-    private static readonly HashSet<string> Writing =
+    private static readonly Worded Owned = new(["meu", "minha", "meus", "minhas"], ["my"]);
+    private static readonly Worded Names = new(["nome", "sobrenome"], ["name", "surname"]);
+    private static readonly Worded Others = new(
+        ["email", "mail", "telefone", "celular", "whatsapp", "endereco", "cpf", "cnpj", "rg", "cep", "nascimento", "aniversario", "idade"],
+        ["email", "mail", "phone", "telephone", "cell", "cellphone", "mobile", "whatsapp", "address", "zip", "passport", "birthday", "birthdate", "birth", "age", "ssn"]);
+    private static readonly Worded Writing = new(
     [
         "assina", "assine", "bota", "bote", "coloca", "coloque", "completa", "complete", "digita", "digite", "escreve", "escreva", "informa", "informe", "insere", "insira", "poe", "ponha", "preenche", "preencha", "usa", "use",
-    ];
+    ],
+    [
+        "put", "enter", "write", "type", "fill", "complete", "sign", "insert", "add", "use", "set",
+    ]);
 
     public static OwnData? AskedOwnData(this BrainRequest request)
     {

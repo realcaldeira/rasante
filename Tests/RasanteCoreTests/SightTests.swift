@@ -217,7 +217,7 @@ struct SightTests {
 
   private func body(photos: [ScreenPhoto]) throws -> (system: String, content: [[String: Any]]) {
     let request = BrainRequest(utterance: "clica no azul", snapshot: shop, history: [], photos: photos)
-    let data = try #require(try ClaudeBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody)
+    let data = try #require(try ModelBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody)
     let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     let system = try #require((body["system"] as? [[String: Any]])?.first?["text"] as? String)
     let message = try #require((body["messages"] as? [[String: Any]])?.first)

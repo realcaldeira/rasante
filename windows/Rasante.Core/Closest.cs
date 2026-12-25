@@ -9,11 +9,9 @@ public sealed partial class Snapshot
     private const int MostFields = 10;
     /// <summary>O botão que se quer costuma estar ao lado do nome que se diz: "Quantidade", "+", "−".</summary>
     private const int Reach = 2;
-    private static readonly HashSet<string> EmptyWords =
-    [
-        "aqui", "ali", "com", "das", "depois", "dos", "ela", "ele", "essa", "esse", "esta", "este", "favor", "isso", "mais", "nao", "para", "por",
-        "pra", "pro", "que", "uma", "clica", "clique", "coloca", "bota", "abre",
-    ];
+    private static readonly Worded EmptyWords = new(
+        ["aqui", "ali", "com", "das", "depois", "dos", "ela", "ele", "essa", "esse", "esta", "este", "favor", "isso", "mais", "nao", "para", "por", "pra", "pro", "que", "uma", "clica", "clique", "coloca", "bota", "abre"],
+        ["here", "there", "with", "then", "them", "her", "him", "this", "that", "please", "more", "not", "for", "the", "and", "one", "click", "put", "open", "press", "select", "into", "from", "you", "can"]);
 
     /// <summary>Os itens que combinam com a fala, os vizinhos deles e os campos, na ordem da tela. Vazio se ela já for curta.</summary>
     internal IReadOnlyList<ScreenElement> Closest(IEnumerable<string> spoken)

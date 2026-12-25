@@ -58,7 +58,7 @@ public class SoundsTests
     {
         static string Sent(string said)
         {
-            using var message = ClaudeBrain.UrlRequest(new(said, Screen(), []), new Credential.ApiKey("chave"));
+            using var message = ModelBrain.UrlRequest(new(said, Screen(), []), new Credential.ApiKey("chave"));
             return new StreamReader(message.Content!.ReadAsStream()).ReadToEnd();
         }
         Assert.Equal(5, Sent("Clica em sete Gis.").Split("sounds_like").Length);

@@ -14,7 +14,7 @@ public enum Access: Sendable {
     _ = isGranted(for: app, asking: true)
   }
 
-  static func covers(_ app: String) -> Bool { isGranted(for: app) }
+  public static func covers(_ app: String) -> Bool { isGranted(for: app) }
 
   private static func isGranted(for app: String?, asking: Bool = false) -> Bool {
     var options: [CFString: Any] = ["AXTrustedCheckOptionPrompt" as CFString: asking]

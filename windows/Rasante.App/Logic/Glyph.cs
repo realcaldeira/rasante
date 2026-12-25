@@ -22,6 +22,12 @@ public sealed record Glyph(string Fill = "", string Line = "", double Weight = 1
     public static readonly Glyph Pencil = new("M 4,20 L 5,15.4 L 15.4,5 L 19,8.6 L 8.6,19 Z M 16.6,3.8 L 17.7,2.7 A 1.4,1.4 0 0 1 19.7,2.7 L 21.3,4.3 A 1.4,1.4 0 0 1 21.3,6.3 L 20.2,7.4 Z");
     public static readonly Glyph Eye = new("M 12,8.6 A 3.4,3.4 0 0 1 12,15.4 A 3.4,3.4 0 0 1 12,8.6 Z",
         "M 1.8,12 C 4.4,7.4 8,5 12,5 C 16,5 19.6,7.4 22.2,12 C 19.6,16.6 16,19 12,19 C 8,19 4.4,16.6 1.8,12 Z", 2.2);
+    public static readonly Glyph Keyboard = new("", "M 4.8,6 L 19.2,6 A 2.4,2.4 0 0 1 21.6,8.4 L 21.6,15.6 A 2.4,2.4 0 0 1 19.2,18 L 4.8,18 A 2.4,2.4 0 0 1 2.4,15.6 L 2.4,8.4 A 2.4,2.4 0 0 1 4.8,6 Z M 6.6,10 L 6.7,10 M 10.2,10 L 10.3,10 M 13.7,10 L 13.8,10 M 17.3,10 L 17.4,10 M 8.4,14.2 L 15.6,14.2");
+    public static readonly Glyph Steps = new("", "M 3.2,6.4 L 5,8.2 L 8.2,4.6 M 3.2,16.6 L 5,18.4 L 8.2,14.8 M 12,6.6 L 21,6.6 M 12,16.8 L 21,16.8");
+    public static readonly Glyph Spark = new("M 10,3.6 C 10.9,9 12.6,10.7 18,11.6 C 12.6,12.5 10.9,14.2 10,19.6 C 9.1,14.2 7.4,12.5 2,11.6 C 7.4,10.7 9.1,9 10,3.6 Z M 18.6,2.6 C 19,5 19.7,5.7 22.1,6.1 C 19.7,6.5 19,7.2 18.6,9.6 C 18.2,7.2 17.5,6.5 15.1,6.1 C 17.5,5.7 18.2,5 18.6,2.6 Z");
+    public static readonly Glyph Tick = new("", "M 5,12.6 L 10,17.4 L 19.2,6.8", 3.4);
+    public static readonly Glyph Down = new("", "M 7.5,10 L 12,14.4 L 16.5,10", 2.4);
+    public static readonly Glyph More = new("", "M 5.6,12 L 5.7,12 M 12,12 L 12.1,12 M 18.3,12 L 18.4,12", 3.2);
     public static readonly Glyph Minimize = new("", "M 7,12 L 17,12", 1.1);
     public static readonly Glyph Close = new("", "M 7,7 L 17,17 M 17,7 L 7,17", 1.1);
 }

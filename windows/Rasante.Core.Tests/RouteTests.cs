@@ -9,7 +9,7 @@ public class RouteTests
     private static readonly int Once = Route.Openings.Count * 3;
     private static readonly Snapshot Notes = new("a", "Bloco de Notas", "Contrato da Ana");
     private static readonly BrainRequest Request = new("salva o contrato da Ana", Notes, []), Long = After(), Doubtful = After(isInDoubt: true), Stuck = After(failures: 1);
-    private static readonly string Fast = ClaudeBrain.Model(Request), Middle = ClaudeBrain.Model(Long);
+    private static readonly string Fast = ModelBrain.Model(Request), Middle = ModelBrain.Model(Long);
 
     private static BrainRequest After(int failures = 0, bool isInDoubt = false) => new("salva o contrato da Ana", Notes, ["clicar em “Ana”"], failures: failures, screens: 1, isInDoubt: isInDoubt);
 
@@ -17,7 +17,7 @@ public class RouteTests
 
     private static string Body(BrainRequest request, string opening)
     {
-        using var message = ClaudeBrain.UrlRequest(request, new Credential.Token("a"), opening: opening);
+        using var message = ModelBrain.UrlRequest(request, new Credential.Token("a"), opening: opening);
         return new StreamReader(message.Content!.ReadAsStream()).ReadToEnd();
     }
 
@@ -46,7 +46,7 @@ public class RouteTests
     private static Func<string, Task<TimeSpan?>> Timing(Dictionary<string, ConcurrentQueue<double>> times) =>
         opening => Task.FromResult<TimeSpan?>(times[opening].TryDequeue(out var time) ? Milliseconds(time) : null);
 
-    private static ClaudeBrain Brain(Servers servers, Route? route, string owner = "") =>
+    private static ModelBrain Brain(Servers servers, Route? route, string owner = "") =>
         new(() => Task.FromResult<Credential?>(new Credential.Token("a")), servers.Answer, owner: () => owner, route: route);
 
     [Fact] public async Task GoesWhereTheAnswerStartsSooner()
@@ -90,7 +90,7 @@ public class RouteTests
     [Fact] public async Task WhatIsRefusedIsNotATime()
     {
         Route route = new();
-        ClaudeBrain brain = new(() => Task.FromResult<Credential?>(new Credential.Token("a")), async (request, cancel) =>
+        ModelBrain brain = new(() => Task.FromResult<Credential?>(new Credential.Token("a")), async (request, cancel) =>
         {
             var isLast = FirstRule(await request.Content!.ReadAsStringAsync(cancel)).StartsWith(Route.Openings[^1], StringComparison.Ordinal);
             if (isLast) await Task.Delay(20, cancel);
@@ -103,7 +103,7 @@ public class RouteTests
     [Fact] public async Task WithoutACredentialNothingIsSent()
     {
         Servers servers = new("");
-        await new ClaudeBrain(() => Task.FromResult<Credential?>(null), servers.Answer, route: new()).FindRoute();
+        await new ModelBrain(() => Task.FromResult<Credential?>(null), servers.Answer, route: new()).FindRoute();
         Assert.Empty(servers.Requests);
     }
 
@@ -195,7 +195,7 @@ public class RouteTests
             throw new IOException("a conexão caiu");
         }
         Route route = new();
-        await new ClaudeBrain(() => Task.FromResult<Credential?>(new Credential.Token("a")), (_, _) => Task.FromResult((200, Dropped())), route: route).FindRoute();
+        await new ModelBrain(() => Task.FromResult<Credential?>(new Credential.Token("a")), (_, _) => Task.FromResult((200, Dropped())), route: route).FindRoute();
         Assert.Equal("", route.Opening(Fast));
     }
 
@@ -257,7 +257,7 @@ public class RouteTests
     [Fact] public async Task TheEndOfTheAnswerDoesNotWaitForTheSearch()
     {
         TaskCompletionSource search = new();
-        ClaudeBrain brain = new(() => Task.FromResult<Credential?>(new Credential.Token("a")), async (request, cancel) =>
+        ModelBrain brain = new(() => Task.FromResult<Credential?>(new Credential.Token("a")), async (request, cancel) =>
         {
             var isReal = (bool?)JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancel))!["stream"] == true;
             if (!isReal) await search.Task;
@@ -279,7 +279,7 @@ public class RouteTests
     [Fact] public async Task EachProbeAsksForTheSameHeadersAsTheRequest()
     {
         ConcurrentQueue<string> betas = new();
-        ClaudeBrain brain = new(() => Task.FromResult<Credential?>(new Credential.Token("a")), async (request, cancel) =>
+        ModelBrain brain = new(() => Task.FromResult<Credential?>(new Credential.Token("a")), async (request, cancel) =>
         {
             betas.Enqueue(string.Join(',', request.Headers.TryGetValues("anthropic-beta", out var values) ? values : []));
             var isReal = (bool?)JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancel))!["stream"] == true;
@@ -306,7 +306,7 @@ public class RouteTests
     [Theory, MemberData(nameof(SeldomUsed))]
     public async Task TheModelsThatAreSeldomUsedAreNotSearched(BrainRequest request)
     {
-        Assert.DoesNotContain(ClaudeBrain.Model(request), new[] { Fast, Middle });
+        Assert.DoesNotContain(ModelBrain.Model(request), new[] { Fast, Middle });
         Servers servers = new("");
         await Brain(servers, new()).Plan(request).ToListAsync();
         await Task.Delay(50);

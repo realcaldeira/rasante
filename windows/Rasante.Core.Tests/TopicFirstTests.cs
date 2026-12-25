@@ -272,7 +272,7 @@ public class TopicFirstTests
     {
         var request = Request(said);
         Assert.True(request.SoundsLikeTalk());
-        Assert.Equal("claude-sonnet-5-5", ClaudeBrain.Model(request));
+        Assert.Equal("claude-sonnet-5-5", ModelBrain.Model(request));
         Assert.False(request.IsForTheStrongModel(Click));
     }
 
@@ -311,16 +311,16 @@ public class TopicFirstTests
     public void TalkIsStillDoubtedBeforeActing(string said)
     {
         var request = Request(said);
-        Assert.Equal("claude-haiku-5-5", ClaudeBrain.Model(request));
+        Assert.Equal("claude-haiku-5-5", ModelBrain.Model(request));
         Assert.True(request.IsForTheStrongModel(Click));
     }
 
     [Fact] public void OnlyTheFirstLookAtTheRequestChanges()
     {
         const string Said = "O botão continuar clica nele";
-        Assert.Equal("claude-opus-5-6", ClaudeBrain.Model(Request(Said, failures: 1)));
-        Assert.Equal("claude-haiku-5-5", ClaudeBrain.Model(Request(Said, history: ["clicar em “Continuar”"])));
-        Assert.Equal("claude-haiku-5-5", ClaudeBrain.Model(Request("clica no botão continuar")));
+        Assert.Equal("claude-opus-5-6", ModelBrain.Model(Request(Said, failures: 1)));
+        Assert.Equal("claude-haiku-5-5", ModelBrain.Model(Request(Said, history: ["clicar em “Continuar”"])));
+        Assert.Equal("claude-haiku-5-5", ModelBrain.Model(Request("clica no botão continuar")));
     }
 
     [Fact] public async Task WhoActsOnItIsNotAskedTwice()

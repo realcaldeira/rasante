@@ -10,6 +10,9 @@ public sealed record Routine
     private static readonly Dictionary<string, WindowPlacement> Placements = new()
     {
         ["janela a esquerda"] = WindowPlacement.Left, ["janela a direita"] = WindowPlacement.Right, ["maximiza a janela"] = WindowPlacement.Full,
+        ["window left"] = WindowPlacement.Left, ["window to the left"] = WindowPlacement.Left, ["window on the left"] = WindowPlacement.Left,
+        ["window right"] = WindowPlacement.Right, ["window to the right"] = WindowPlacement.Right, ["window on the right"] = WindowPlacement.Right,
+        ["maximize window"] = WindowPlacement.Full, ["maximize the window"] = WindowPlacement.Full,
     };
 
     public string Name { get; }
@@ -32,7 +35,7 @@ public sealed record Routine
 
     private static bool IsLocal(string command, ReflexParser parser)
     {
-        if (!FitsIn(LongestCommand, command) || Words(command).Contains("nao")) return false;
+        if (!FitsIn(LongestCommand, command) || new Reading(command).HasNo) return false;
         return PlacementOf(command) is not null
             || parser.Sequence(command).Count == 0 && parser.Parse(command) is Step.OpenApp or Step.Scroll or Step.Click or Step.Choose;
     }
@@ -48,10 +51,13 @@ public sealed record Routine
         return names.Distinct().ToArray() is [{ } name] ? name : "";
     }
 
-    private static string? NameIn(string[] said) => said switch
+    private static string? NameIn(string[] said) => (IsEnglish, said) switch
     {
-        ["rotina", .. var name] => string.Join(' ', name),
-        ["executar", "rotina", .. var name] => string.Join(' ', name),
+        (false, ["rotina", .. var name]) => string.Join(' ', name),
+        (false, ["executar", "rotina", .. var name]) => string.Join(' ', name),
+        (true, ["routine", .. var name]) => string.Join(' ', name),
+        (true, ["run", "routine", .. var name]) => string.Join(' ', name),
+        (true, ["run", "the", "routine", .. var name]) => string.Join(' ', name),
         _ => null,
     };
 }
@@ -60,13 +66,14 @@ public sealed partial class Engine
 {
     internal async Task<Outcome> RunRoutine(Routine routine, CancellationToken cancel)
     {
-        if (!routine.IsValid(parser)) return new Outcome.Failed("Revise os passos da rotina nos ajustes.");
-        if (!await companion.Confirm($"Executar “{routine.Name}”? {string.Join(" → ", routine.Commands)}", cancel)) return cancel.IsCancellationRequested ? new Outcome.Cancelled() : new Outcome.Declined();
+        if (!routine.IsValid(parser)) return new Outcome.Failed(Tr("Revise os passos da rotina nos ajustes.", "Review the routine's steps in the settings."));
+        var preview = string.Join(" → ", routine.Commands);
+        if (!await companion.Confirm(Tr($"Executar “{routine.Name}”? {preview}", $"Run “{routine.Name}”? {preview}"), cancel)) return cancel.IsCancellationRequested ? new Outcome.Cancelled() : new Outcome.Declined();
         var app = await hands.FrontmostAppId();
         foreach (var (index, command) in routine.Commands.Index())
         {
             if (cancel.IsCancellationRequested || await hands.FrontmostAppId() != app) return new Outcome.Cancelled();
-            Outcome failure = new Outcome.Failed($"Parei no passo {index + 1}. Confira a tela antes de repetir.");
+            Outcome failure = new Outcome.Failed(Tr($"Parei no passo {index + 1}. Confira a tela antes de repetir.", $"I stopped at step {index + 1}. Check the screen before trying again."));
             try
             {
                 if (Routine.PlacementOf(command) is { } placement)
@@ -88,6 +95,6 @@ public sealed partial class Engine
             }
             catch { return cancel.IsCancellationRequested ? new Outcome.Cancelled() : failure; }
         }
-        return new Outcome.Done("Rotina concluída.");
+        return new Outcome.Done(Tr("Rotina concluída.", "Routine finished."));
     }
 }

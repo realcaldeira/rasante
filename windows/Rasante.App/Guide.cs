@@ -22,6 +22,7 @@ public sealed class Guide
     private readonly ScaleTransform press = new();
     private readonly (Ellipse Shape, ScaleTransform Spread)[] rings = [Ring(0.25), Ring(0)];
     private readonly Ellipse glow = new() { Width = Side, Height = Side, Fill = Shine() };
+    private readonly Splash splash = new();
     private readonly Canvas arrowView = new();
     private readonly Overlay arrow;
     private readonly List<(Overlay Window, Edge Paint)> edges = [];
@@ -43,17 +44,22 @@ public sealed class Guide
             Canvas.SetTop(ring, Side / 2 - 26);
             arrowView.Children.Add(ring);
         }
+        arrowView.Children.Add(splash);
+        System.Windows.Shapes.Path paint = new() { Data = Draw.Polygon(Motion.Arrow), Fill = Sea.Warmth, RenderTransform = press };
         System.Windows.Shapes.Path body = new()
         {
-            Data = Draw.Polygon(Motion.Arrow), Fill = Ink.Orange, Stroke = Brushes.White, StrokeThickness = 2.5, StrokeLineJoin = PenLineJoin.Round, RenderTransform = press,
+            Data = paint.Data, Fill = Brushes.White, Stroke = Brushes.White, StrokeThickness = 4.5, StrokeLineJoin = PenLineJoin.Round, RenderTransform = press,
             Effect = new DropShadowEffect { BlurRadius = 8, ShadowDepth = 2, Direction = 270, Opacity = 0.45, Color = Colors.Black },
         };
         // A ponta da seta, que é a origem dela, fica no meio da janela.
-        Canvas.SetLeft(body, Side / 2);
-        Canvas.SetTop(body, Side / 2);
-        arrowView.Children.Add(body);
+        foreach (var part in new[] { body, paint })
+        {
+            Canvas.SetLeft(part, Side / 2);
+            Canvas.SetTop(part, Side / 2);
+            arrowView.Children.Add(part);
+        }
         arrowView.Opacity = 0;
-        arrow = new("Cursor do Rasante", arrowView);
+        arrow = new(() => Tr("Cursor do Rasante", "Rasante cursor"), arrowView);
     }
 
     /// <summary>
@@ -91,7 +97,7 @@ public sealed class Guide
         while (edges.Count < places.Count)
         {
             Edge paint = new();
-            edges.Add((new("Borda do Rasante", paint), paint));
+            edges.Add((new(() => Tr("Borda do Rasante", "Rasante border"), paint), paint));
         }
         foreach (var ((window, paint), (place, screen)) in edges.Zip(places))
         {
@@ -156,7 +162,7 @@ public sealed class Guide
         while (trail.Count < count)
         {
             TrailPiece paint = new();
-            trail.Add((new("Rastro do Rasante", paint), paint));
+            trail.Add((new(() => Tr("Rastro do Rasante", "Rasante trail"), paint), paint));
         }
         for (var index = 0; index < count; index++)
         {
@@ -203,6 +209,7 @@ public sealed class Guide
         foreach (var (value, share) in new[] { (1, 0), (0.78, 0.3), (1.06, 0.7), (1.0, 1.0) }) sink.KeyFrames.Add(new LinearDoubleKeyFrame(value, KeyTime.FromPercent(share)));
         press.BeginAnimation(ScaleTransform.ScaleXProperty, sink);
         press.BeginAnimation(ScaleTransform.ScaleYProperty, sink);
+        splash.Burst();
         for (var index = 0; index < rings.Length; index++)
         {
             var (ring, spread) = rings[index];
@@ -213,6 +220,29 @@ public sealed class Guide
             spread.BeginAnimation(ScaleTransform.ScaleXProperty, Open(0.3, 1 + 0.5 * index));
             spread.BeginAnimation(ScaleTransform.ScaleYProperty, Open(0.3, 1 + 0.5 * index));
             ring.BeginAnimation(UIElement.OpacityProperty, Open(1 - 0.4 * index, 0));
+        }
+    }
+
+    private sealed class Splash : FrameworkElement
+    {
+        private static readonly DependencyProperty ShareProperty = DependencyProperty.Register("Share", typeof(double), typeof(Splash), new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+        public Splash() => Width = Height = Side;
+
+        public void Burst() => BeginAnimation(ShareProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.42)) { FillBehavior = FillBehavior.Stop });
+
+        protected override void OnRender(DrawingContext context)
+        {
+            var share = (double)GetValue(ShareProperty);
+            if (share >= 1) return;
+            var (from, to, strength) = Motion.Splash(share);
+            if (to - from < 0.1) return;
+            var pen = Draw.Round(Ink.Solid(Sea.Faded(Sea.EmberColor, strength)), 3);
+            for (var ray = 0; ray < Motion.SplashRays; ray++)
+            {
+                var (sin, cos) = Math.SinCos(2 * Math.PI * ray / Motion.SplashRays);
+                context.DrawLine(pen, new(Side / 2 + from * sin, Side / 2 - from * cos), new(Side / 2 + to * sin, Side / 2 - to * cos));
+            }
         }
     }
 

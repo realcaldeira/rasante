@@ -6,10 +6,13 @@ extension Snapshot {
   private static let mostFields = 10
   /// O botão que se quer costuma estar ao lado do nome que se diz: "Quantidade", "+", "−".
   private static let reach = 2
-  private static let emptyWords: Set<String> = [
+  private static let emptyWords = Worded([
     "aqui", "ali", "com", "das", "depois", "dos", "ela", "ele", "essa", "esse", "esta", "este", "favor", "isso", "mais", "nao", "para", "por",
     "pra", "pro", "que", "uma", "clica", "clique", "coloca", "bota", "abre",
-  ]
+  ], english: [
+    "here", "there", "with", "then", "them", "her", "him", "this", "that", "please", "more", "not", "for", "the", "and", "one", "click", "put", "open", "press",
+    "select", "into", "from", "you", "can",
+  ])
 
   /// Os itens que combinam com a fala, os vizinhos deles e os campos, na ordem da tela. Vazio se ela já for curta.
   func closest(to spoken: [String]) -> [ScreenElement] {

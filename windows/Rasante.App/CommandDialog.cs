@@ -20,9 +20,8 @@ internal sealed class CommandDialog : Window
     public CommandDialog(Window owner, SettingsModel model)
     {
         this.model = model;
-        plain = new(palette.Button, palette.Text, palette.ButtonEdge, palette.Text);
-        main = new(palette.On, palette.KnobOn, palette.OnEdge, palette.Text);
-        Title = "Rotinas e correções";
+        (plain, main) = (palette.Plain, palette.Main);
+        Title = Tr("Rotinas e correções", "Routines and corrections");
         Owner = owner;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
@@ -38,11 +37,11 @@ internal sealed class CommandDialog : Window
         message.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
         ScrollViewer scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
-        SettingsWindow.ScrollMark mark = new(scroll, palette.OffEdge);
-        StackPanel tabs = new() { Orientation = Orientation.Horizontal };
-        foreach (var (title, page) in new[] { ("Rotinas", RoutinePage()), ("Correções de voz", CorrectionPage()) })
+        SettingsWindow.ScrollMark mark = new(scroll, palette.Quiet);
+        List<Segment> tabs = [];
+        foreach (var (title, page) in new[] { (Tr("Rotinas", "Routines"), RoutinePage()), (Tr("Correções de voz", "Voice corrections"), CorrectionPage()) })
         {
-            tabs.Children.Add(new Segment(title, "tipo", palette, () => Open(page)) { IsChecked = scroll.Content is null });
+            tabs.Add(new Segment(title, "tipo", palette, () => Open(page)) { IsChecked = scroll.Content is null });
             scroll.Content ??= page;
         }
         void Open(StackPanel page)
@@ -51,11 +50,10 @@ internal sealed class CommandDialog : Window
             scroll.Content = page;
             scroll.ScrollToTop();
             message.Text = "";
+            Animate.Enter(page);
         }
-        var choice = Boxed(tabs);
-        choice.HorizontalAlignment = HorizontalAlignment.Center;
-        choice.Margin = new(0, 0, 0, 14);
-        var footer = SettingsWindow.Columns(null, message, new TextButton("Concluir", plain, () => { }) { IsCancel = true });
+        Choice choice = new(Tr("Tipo", "Kind"), tabs, palette) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 14) };
+        var footer = SettingsWindow.Columns(null, message, new TextButton(Tr("Concluir", "Done"), plain, () => { }) { IsCancel = true });
         footer.Margin = new(0, 14, 0, 0);
         Grid.SetRow(scroll, 1);
         Grid.SetRow(mark, 1);
@@ -72,51 +70,51 @@ internal sealed class CommandDialog : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        Native.DressFrame(new WindowInteropHelper(this).Handle, palette.IsDark);
+        Native.DressFrame(new WindowInteropHelper(this).Handle, palette.HasDarkFrame);
     }
 
     private StackPanel RoutinePage()
     {
-        var (name, nameBox) = Field("Nome da rotina");
-        var (steps, stepsBox) = Field("Passos da rotina", lines: 92);
+        var (name, nameBox) = Field(Tr("Nome da rotina", "Routine name"));
+        var (steps, stepsBox) = Field(Tr("Passos da rotina", "Routine steps"), lines: 92);
         var recent = model.Commands.Recent;
-        TextButton reuse = new("Usar aberturas e rolagens recentes", plain, () => steps.Text = string.Join(Environment.NewLine, recent)) { IsEnabled = recent.Count > 0 };
-        TextButton approve = new("Aprovar e salvar", main, () =>
+        TextButton reuse = new(Tr("Usar aberturas e rolagens recentes", "Use recent openings and scrolls"), plain, () => steps.Text = string.Join(Environment.NewLine, recent)) { IsEnabled = recent.Count > 0 };
+        TextButton approve = new(Tr("Aprovar e salvar", "Approve and save"), main, () =>
         {
             if (!model.Commands.Add(new Routine(name.Text, steps.Text.ReplaceLineEndings("\n").Split('\n')), model.Parser))
             {
-                Say("Use um nome novo e de 1 a 12 passos locais. Não inclua ditado nem atalhos.", palette.Alert);
+                Say(Tr("Use um nome novo e de 1 a 12 passos locais. Não inclua ditado nem atalhos.", "Use a new name and 1 to 12 local steps. Leave out dictation and shortcuts."), palette.Alert);
                 return;
             }
             name.Clear();
             steps.Clear();
             ShowSaved();
-            Say("Rotina salva neste PC.", palette.Quiet);
+            Say(Tr("Rotina salva neste PC.", "Routine saved on this PC."), palette.Quiet);
         });
         reuse.HorizontalAlignment = HorizontalAlignment.Left;
         Loaded += (_, _) => name.Focus();
-        return Page(Line("Diga “rotina” e o nome salvo. Revise cada passo antes de aprovar."), nameBox,
-            Line("Um passo por linha. Ex.: Abre o Edge, Janela à esquerda, Clica em Favoritos, Rola para baixo."), stepsBox,
+        return Page(Line(Tr("Diga “rotina” e o nome salvo. Revise cada passo antes de aprovar.", "Say “routine” and the saved name. Review each step before you approve it.")), nameBox,
+            Line(Tr("Um passo por linha. Ex.: Abre o Edge, Janela à esquerda, Clica em Favoritos, Rola para baixo.", "One step per line. E.g.: Open Edge, Window left, Click Favorites, Scroll down.")), stepsBox,
             SettingsWindow.Columns(null, reuse, approve), routines);
     }
 
     private StackPanel CorrectionPage()
     {
         WrapPanel apps = new();
-        AutomationProperties.SetName(apps, "Aplicativo");
-        var (spoken, spokenBox) = Field("Como o Rasante ouviu");
-        var (label, labelBox) = Field("Nome exato do botão");
-        TextButton save = new("Salvar correção", main, () =>
+        AutomationProperties.SetName(apps, Tr("Aplicativo", "App"));
+        var (spoken, spokenBox) = Field(Tr("Como o Rasante ouviu", "What Rasante heard"));
+        var (label, labelBox) = Field(Tr("Nome exato do botão", "Exact button name"));
+        TextButton save = new(Tr("Salvar correção", "Save correction"), main, () =>
         {
             if (!model.Commands.Add(new LabelCorrection(app, spoken.Text.Trim(), label.Text.Trim())))
             {
-                Say("Confira o app e os nomes. Não use ações sensíveis nem repita uma correção.", palette.Alert);
+                Say(Tr("Confira o app e os nomes. Não use ações sensíveis nem repita uma correção.", "Check the app and the names. Don't use sensitive actions or repeat a correction."), palette.Alert);
                 return;
             }
             spoken.Clear();
             label.Clear();
             ShowSaved();
-            Say("Correção salva neste PC.", palette.Quiet);
+            Say(Tr("Correção salva neste PC.", "Correction saved on this PC."), palette.Quiet);
         }) { HorizontalAlignment = HorizontalAlignment.Right };
         IReadOnlyList<(string Id, string Name)>? listed = null;
         Activated += async (_, _) =>
@@ -126,13 +124,16 @@ internal sealed class CommandDialog : Window
             listed = open;
             if (open.All(one => one.Id != app)) app = "";
             apps.Children.Clear();
-            foreach (var (id, name) in open) apps.Children.Add(new Segment(name, "app", palette, () => app = id) { IsChecked = id == app });
-            if (open.Count == 0) apps.Children.Add(SettingsWindow.Small("Nenhum app aberto.", palette.Quiet));
+            foreach (var (id, name) in open) apps.Children.Add(new Segment(name, "app", palette, () => app = id, isAlone: true) { IsChecked = id == app });
+            if (open.Count > 0) return;
+            var nothing = SettingsWindow.Small(Tr("Nenhum app aberto.", "No open apps."), palette.Quiet);
+            nothing.Margin = new(12, 6, 12, 6);
+            apps.Children.Add(nothing);
         };
         var choice = Boxed(apps);
         choice.Margin = new(0, 0, 0, 10);
-        return Page(Line("Escolha um app aberto. Ao ouvir “clica em” e o nome corrigido, o Rasante confere o botão e pergunta antes de agir."),
-            SettingsWindow.Small("Aplicativo", palette.Quiet), choice, spokenBox, labelBox, save, corrections);
+        return Page(Line(Tr("Escolha um app aberto. Ao ouvir “clica em” e o nome corrigido, o Rasante confere o botão e pergunta antes de agir.", "Choose an open app. When it hears “click” and the corrected name, Rasante checks the button and asks before acting.")),
+            SettingsWindow.Small(Tr("Aplicativo", "App"), palette.Quiet), choice, spokenBox, labelBox, save, corrections);
     }
 
     private void ShowSaved()
@@ -149,12 +150,12 @@ internal sealed class CommandDialog : Window
 
     private Grid Saved(string title, string help, Action remove)
     {
-        TextButton button = new("Remover", plain, () =>
+        TextButton button = new(Tr("Remover", "Remove"), plain, () =>
         {
             remove();
             ShowSaved();
         });
-        AutomationProperties.SetName(button, $"Remover {title}");
+        AutomationProperties.SetName(button, Tr($"Remover {title}", $"Remove {title}"));
         return SettingsWindow.Columns(null, SettingsWindow.Named(title, help, palette), button);
     }
 
@@ -175,7 +176,7 @@ internal sealed class CommandDialog : Window
     private static TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 10) };
 
     private Border Boxed(Panel options) =>
-        new() { Child = options, Background = palette.Card, BorderBrush = palette.Edge, BorderThickness = new(1), CornerRadius = new(7), Padding = new(2) };
+        new() { Child = options, Background = palette.Track, BorderBrush = palette.Edge, BorderThickness = new(palette.IsPlain ? 1 : 0), CornerRadius = new(18), Padding = new(3) };
 
     private (TextBox Field, Border Box) Field(string name, double? lines = null)
     {
@@ -191,12 +192,6 @@ internal sealed class CommandDialog : Window
         AutomationProperties.SetName(field, name);
         TextBlock hint = new() { Text = name, Foreground = palette.Quiet, IsHitTestVisible = false, Margin = new(2, 2, 0, 0) };
         field.TextChanged += (_, _) => SettingsWindow.Appear(hint, field.Text == "");
-        Border box = new()
-        {
-            Child = new Grid { Children = { hint, field } }, Background = palette.Button, BorderBrush = palette.ButtonEdge, BorderThickness = new(1), CornerRadius = new(5),
-            Padding = new(8, 5, 8, 5), Margin = new(0, 0, 0, 10),
-        };
-        field.IsKeyboardFocusedChanged += (_, _) => box.BorderBrush = field.IsKeyboardFocused ? palette.OnEdge : palette.ButtonEdge;
-        return (field, box);
+        return (field, new InputBox(new Grid { Children = { hint, field } }, field, palette) { Margin = new(0, 0, 0, 10) });
     }
 }

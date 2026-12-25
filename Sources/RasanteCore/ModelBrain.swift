@@ -2,18 +2,24 @@ import Foundation
 import os
 
 public enum BrainError: LocalizedError, Equatable {
-  case missingKey, unauthorized, refused, truncated
+  case missingKey, unauthorized, refused, truncated, unavailable
+  case limit(Provider), noCredit(Provider), notAllowed(Provider)
   case http(Int)
   case service(String)
 
   public var errorDescription: String? {
     switch self {
-    case .missingKey: "Falta entrar na sua conta. Abra os Ajustes do Rasante e clique em Entrar."
-    case .unauthorized: "O login não foi aceito. Abra os Ajustes do Rasante e entre de novo."
-    case .refused: "O modelo se recusou a fazer isso."
-    case .truncated: "A resposta do modelo veio cortada."
-    case .http(let status): "O serviço do modelo respondeu com erro \(status)."
-    case .service(let kind): "O serviço do modelo falhou (\(kind))."
+    case .missingKey: tr("Falta entrar na sua conta. Abra os Ajustes do Rasante e clique em Entrar.", "You need to sign in. Open Rasante Settings and click Sign in.")
+    case .unauthorized: tr("O login não foi aceito. Abra os Ajustes do Rasante e entre de novo.", "Your sign-in wasn't accepted. Open Rasante Settings and sign in again.")
+    case .refused: tr("O modelo se recusou a fazer isso.", "The model refused to do that.")
+    case .truncated: tr("A resposta do modelo veio cortada.", "The model's reply was cut off.")
+    case .unavailable: tr("A sua conta não tem acesso a esse modelo. Escolha outro nos Ajustes do Rasante.", "Your account doesn't have access to this model. Choose another one in Rasante Settings.")
+    case .limit(let provider): tr("O limite do \(provider.name) acabou por agora. Espere um pouco ou escolha outra IA nos Ajustes do Rasante.", "You've reached your \(provider.name) limit for now. Wait a while or choose another AI in Rasante Settings.")
+    case .noCredit(let provider): tr("A sua conta do \(provider.name) está sem créditos. Coloque créditos nela ou escolha outra IA nos Ajustes do Rasante.", "Your \(provider.name) account is out of credits. Add credits or choose another AI in Rasante Settings.")
+    case .notAllowed(let provider): tr("O \(provider.name) não deixa usar esta conta aqui. Escolha outra IA nos Ajustes do Rasante.", "\(provider.name) doesn't allow this account to be used here. Choose another AI in Rasante Settings.")
+    case .http(429): tr("Foram pedidos demais em pouco tempo. Espere um minuto e tente de novo.", "That was too many requests in a short time. Wait a minute and try again.")
+    case .http(let status): tr("O serviço do modelo respondeu com erro \(status).", "The model service answered with error \(status).")
+    case .service(let kind): tr("O serviço do modelo falhou (\(kind)).", "The model service failed (\(kind)).")
     }
   }
 }
@@ -37,12 +43,15 @@ public enum Credential: Equatable, Sendable {
   case token(String)
 }
 
-/// Pede o plano ao Claude e entrega cada passo assim que a linha dele termina de chegar.
-public struct ClaudeBrain: Brain {
+/// Pede o plano à IA e entrega cada passo assim que a linha dele termina de chegar.
+public struct ModelBrain: Brain {
   public typealias Transport = @Sendable (URLRequest) async throws -> (status: Int, lines: AsyncThrowingStream<String, Error>)
 
   private static let log = Logger(subsystem: "local.rasante", category: "consumo")
+  private static let longestError = 20_000
 
+  let provider: Provider
+  let chosen: String?
   let credential: @Sendable () async -> Credential?
   let transport: Transport
   let onRejected: @Sendable () async -> Void
@@ -52,38 +61,50 @@ public struct ClaudeBrain: Brain {
   static let mostWaits = 3
 
   /// onRejected avisa que o acesso não foi aceito, para ele não ser usado de novo.
-  public init(credential: @escaping @Sendable () async -> Credential?, transport: @escaping Transport = ClaudeBrain.send,
+  public init(_ provider: Provider = .claude, model: String? = nil, credential: @escaping @Sendable () async -> Credential?, transport: @escaping Transport = ModelBrain.send,
               onRejected: @escaping @Sendable () async -> Void = {}, owner: @escaping @Sendable () -> String = { "" }, route: Route? = nil, renewal: Duration = .milliseconds(400)) {
+    self.provider = provider
+    chosen = model
     self.credential = credential
     self.transport = transport
     self.onRejected = onRejected
     self.owner = owner
-    self.route = route
+    self.route = provider == .claude ? route : nil
     self.renewal = renewal
   }
 
   public func plan(for request: BrainRequest) -> AsyncThrowingStream<PlanLine, Error> {
-    let trace = Trace.current
+    let trace = Trace.current, wire = provider.wire
+    let request = provider.countsInThousandths ? request.inThousandths : request
     return AsyncThrowingStream { stream in
       let work = Task {
         let start = ContinuousClock.now
-        var call = ModelCall(model: Self.model(for: request))
+        var call = ModelCall(model: chosen ?? provider.model(for: Self.tier(for: request)))
         let place = trace?.open(call)
-        defer { trace?.update(call, at: place) }
+        defer {
+          trace?.update(call, at: place)
+          Self.log.notice("entrada \(call.usage.input, privacy: .public), lida do cache \(call.usage.cacheRead, privacy: .public), gravada nele \(call.usage.cacheWrite, privacy: .public)")
+        }
         do {
-          let (model, lines) = try await answer(to: request)
+          let answer = try await answer(to: request, through: wire)
+          call.model = answer.model
+          if provider == .chatGPT, case .token = answer.credential { call.isInPlan = true }
           var parser = PlanParser(elements: request.snapshot.elements, photos: request.photos,
                                   said: [request.utterance, request.otherReading].compactMap(\.self) + request.later)
-          for try await line in lines {
-            guard let event = try Self.event(from: line) else { continue }
-            call.add(event, after: .now - start)
+          var hasEnded = false
+          for try await line in answer.lines {
+            guard let received = try wire.received(from: line) else { continue }
+            call.add(received, after: .now - start)
             trace?.update(call, at: place)
-            guard let text = try Self.text(of: event) else { continue }
+            if let failure = received.failure { throw failure }
+            hasEnded = hasEnded || received.isLast
+            guard let text = received.text else { continue }
             try parser.feed(text).forEach { stream.yield($0) }
           }
+          if wire.announcesTheEnd, !hasEnded { throw BrainError.truncated }
           try parser.finish().forEach { stream.yield($0) }
           stream.finish()
-          if route?.isDue(for: model) == true { Task.detached { await findRoute(for: model) } }
+          if route?.isDue(for: answer.model) == true { Task.detached { await findRoute(for: answer.model) } }
         } catch {
           stream.finish(throwing: error)
         }
@@ -92,9 +113,15 @@ public struct ClaudeBrain: Brain {
     }
   }
 
+  private struct Answer {
+    let model: String
+    let credential: Credential
+    let lines: AsyncThrowingStream<String, Error>
+  }
+
   /// Um acesso que venceu, uma conexão que caiu ou um tropeço do serviço não derrubam o pedido: antes do primeiro passo, dá para tentar de novo.
-  private func answer(to request: BrainRequest) async throws -> (model: String, lines: AsyncThrowingStream<String, Error>) {
-    var request = request, rejected: Credential?, hasStumbled = false, waits = 0
+  private func answer(to request: BrainRequest, through wire: any Wire) async throws -> Answer {
+    var request = request, rejected: Credential?, hasStumbled = false, isHeldBack = false, waits = 0
     while true {
       guard let credential = await credential() else { throw BrainError.missingKey }
       if credential == rejected {
@@ -104,21 +131,22 @@ public struct ClaudeBrain: Brain {
         await onRejected()
         continue
       }
-      let model = Self.model(for: request)
-      let call = try Self.urlRequest(for: request, credential: credential, owner: owner(), opening: route?.opening(for: model) ?? "")
+      let tier = Self.tier(for: request), model = chosen ?? provider.model(for: isHeldBack ? .quick : tier)
+      let call = try wire.urlRequest(for: Self.briefing(for: request, to: provider, model: model, owner: owner(), opening: route?.opening(for: model) ?? ""), credential: credential)
       do {
         let (status, lines) = try await transport(call)
-        switch status {
-        case 200: return (model, lines)
-        case 401:
+        if status == 200 { return Answer(model: model, credential: credential, lines: lines) }
+        switch wire.error(status: status, body: await Self.words(of: lines)) {
+        case .unauthorized:
           await onRejected()
           if rejected != nil { throw BrainError.unauthorized }
           rejected = credential
-        case 404 where model == Self.promptModel: request.isInDoubt = true
-        case 500... where !hasStumbled:
+        case .unavailable where chosen == nil && tier == .prompt && provider.model(for: .steady) != model: request.isInDoubt = true
+        case .unavailable where chosen == nil && provider.model(for: .quick) != model: isHeldBack = true
+        case .http(500...) where !hasStumbled:
           hasStumbled = true
           try await Task.sleep(for: .milliseconds(300))
-        default: throw BrainError.http(status)
+        case let error: throw error
         }
       } catch let error as URLError where error.code == .networkConnectionLost && !hasStumbled {
         hasStumbled = true
@@ -126,63 +154,31 @@ public struct ClaudeBrain: Brain {
     }
   }
 
+  private static func words(of lines: AsyncThrowingStream<String, Error>) async -> String {
+    var words = ""
+    do {
+      for try await line in lines where words.count < longestError { words += line + "\n" }
+    } catch {}
+    return words
+  }
+
   /// Deixa a conexão aberta enquanto a pessoa ainda fala. Não manda chave nem conteúdo.
-  public static func warmUp() async {
-    var request = URLRequest(url: URL(string: "https://api.anthropic.com/")!, timeoutInterval: 5)
+  public static func warmUp(_ provider: Provider = .claude) async {
+    var request = URLRequest(url: provider.home, timeoutInterval: 5)
     request.httpMethod = "HEAD"
     _ = try? await URLSession.unrecorded.data(for: request)
   }
 
-  public func findRoute(at now: ContinuousClock.Instant = .now) async { await findRoute(for: Self.fastModel, at: now) }
+  public func findRoute(at now: ContinuousClock.Instant = .now) async { await findRoute(for: provider.model(for: .quick), at: now) }
 
   private func findRoute(for model: String, at now: ContinuousClock.Instant = .now) async {
     guard let route, let count = Self.compared[model], let credential = await credential() else { return }
     await route.look(for: model, among: count, at: now) { opening in
       let start = ContinuousClock.now
-      guard let probe = try? Self.probe(of: model, after: opening, credential: credential),
+      guard let probe = try? ClaudeWire().probe(of: model, after: Self.common(isFast: model == provider.model(for: .quick), after: opening), credential: credential),
             let (status, lines) = try? await transport(probe), status == 200 else { return nil }
       do { for try await _ in lines {} } catch { return nil }
       return .now - start
-    }
-  }
-
-  fileprivate struct Event: Decodable {
-    struct Delta: Decodable {
-      let type: String?
-      let text: String?
-      let stopReason: String?
-    }
-    struct Failure: Decodable { let type: String }
-    struct Message: Decodable { let usage: Usage? }
-    struct Usage: Decodable {
-      let inputTokens: Int?
-      let cacheReadInputTokens: Int?
-      let cacheCreationInputTokens: Int?
-      let outputTokens: Int?
-    }
-    let type: String
-    let message: Message?
-    let usage: Usage?
-    let delta: Delta?
-    let error: Failure?
-  }
-
-  private static func event(from line: String) throws -> Event? {
-    guard line.hasPrefix("data:") else { return nil }
-    let decoder = JSONDecoder()
-    decoder.keyDecodingStrategy = .convertFromSnakeCase
-    return try decoder.decode(Event.self, from: Data(line.dropFirst("data:".count).utf8))
-  }
-
-  private static func text(of event: Event) throws -> String? {
-    if let failure = event.error { throw BrainError.service(failure.type) }
-    if let usage = event.message?.usage {
-      log.notice("entrada \(usage.inputTokens ?? 0, privacy: .public), lida do cache \(usage.cacheReadInputTokens ?? 0, privacy: .public), gravada nele \(usage.cacheCreationInputTokens ?? 0, privacy: .public)")
-    }
-    switch event.delta?.stopReason {
-    case "refusal": throw BrainError.refused
-    case "max_tokens": throw BrainError.truncated
-    default: return event.delta?.type == "text_delta" ? event.delta?.text : nil
     }
   }
 
@@ -205,144 +201,75 @@ public struct ClaudeBrain: Brain {
 
 // MARK: - Pedido
 
-extension ClaudeBrain {
-  private static let fastModel = "claude-haiku-5-5"
-  /// Conduz as tarefas longas. Custa mais que o rápido, mas se perde menos e por isso termina antes.
-  private static let steadyModel = "claude-sonnet-5-6"
-  private static let promptModel = "claude-sonnet-5-5"
-  private static let strongModel = "claude-opus-5-6"
-  private static let compared = [fastModel: Route.openings.count, promptModel: 4]
+extension ModelBrain {
+  private static let compared = [Provider.claude.model(for: .quick): Route.openings.count, Provider.claude.model(for: .prompt): 4]
   /// A partir de quantas telas uma tarefa é longa.
   private static let manyScreens = 1
 
-  private struct Body: Encodable {
-    struct CacheControl: Encodable { let type = "ephemeral" }
-    struct Text: Encodable {
-      let type = "text"
-      let text: String
-      var cacheControl: CacheControl?
-    }
-    struct Image: Encodable {
-      struct Source: Encodable {
-        let type = "base64", mediaType = "image/jpeg"
-        let data: String
-      }
-      struct Transformations: Encodable { let oversizedImage = "error" }
-      let type = "image"
-      let source: Source
-      /// Melhor um erro do que uma foto encolhida lá: os pontos sairiam todos do lugar.
-      let transformations = Transformations()
-    }
-    enum Content: Encodable {
-      case text(String), photo(ScreenPhoto)
-
-      func encode(to encoder: any Encoder) throws {
-        switch self {
-        case .text(let text): try Text(text: text).encode(to: encoder)
-        case .photo(let photo): try Image(source: Image.Source(data: photo.jpeg.base64EncodedString())).encode(to: encoder)
-        }
-      }
-    }
-    struct Message: Encodable {
-      let role = "user"
-      let content: [Content]
-    }
-    struct OutputConfig: Encodable { let effort = "low" }
-    /// Num pedido curto, pensar só atrasa: os acertos são os mesmos. Numa tarefa de várias telas, sem pensar ele parava no meio.
-    struct Thinking: Encodable {
-      static let off = Thinking(type: "disabled"), betweenSteps = Thinking(type: "between_tools")
-      let type: String
-    }
-
-    let model: String
-    var maxTokens = 4096
-    var stream: Bool? = true
-    let outputConfig = OutputConfig()
-    var thinking: Thinking?
-    let system: [Text]
-    let messages: [Message]
-    /// Se o modelo recusar por engano, a própria API repete o pedido em outro.
-    var fallbacks: String?
+  static func tier(for request: BrainRequest) -> Tier {
+    if request.failures > 0 { return .strong }
+    guard request.screens >= manyScreens || request.isBeyondTheScreen || request.isAboutTheWholeList || request.claim != nil || request.namesTheThingFirst else { return .quick }
+    return request.isInDoubt ? .steady : .prompt
   }
 
-  static func model(for request: BrainRequest) -> String {
-    if request.failures > 0 { return strongModel }
-    guard request.screens >= manyScreens || request.isBeyondTheScreen || request.isAboutTheWholeList || request.claim != nil || request.namesTheThingFirst else { return fastModel }
-    return request.isInDoubt ? steadyModel : promptModel
-  }
-
-  private static func thinking(of model: String, for request: BrainRequest) -> Body.Thinking? {
-    switch model {
-    case promptModel: .betweenSteps
-    case fastModel where request.screens == 0: .off
-    default: nil
-    }
-  }
+  static func model(for request: BrainRequest) -> String { Provider.claude.model(for: tier(for: request)) }
 
   static func urlRequest(for request: BrainRequest, credential: Credential, owner: String = "", opening: String = "", now: Date = .now) throws -> URLRequest {
-    let model = model(for: request)
-    return try post(Body(
-      model: model,
-      thinking: thinking(of: model, for: request),
-      system: guide(for: request, after: opening),
-      messages: [Body.Message(content: photos(request) + (request.watching == nil ? [.text(context(request, owner, now) + screen(request))] : []) + [.text(spoken(request))])],
-      fallbacks: fallbacks(of: model)
-    ), credential: credential)
+    try ClaudeWire().urlRequest(for: briefing(for: request, to: .claude, model: model(for: request), owner: owner, opening: opening, now: now), credential: credential)
   }
 
-  private static func probe(of model: String, after opening: String, credential: Credential) throws -> URLRequest {
-    try post(Body(model: model, maxTokens: 0, stream: nil, thinking: model == promptModel ? .betweenSteps : .off, system: [common(for: model, after: opening)],
-                  messages: [Body.Message(content: [.text("ready")])], fallbacks: fallbacks(of: model)), credential: credential)
+  private static func briefing(for request: BrainRequest, to provider: Provider, model: String, owner: String, opening: String, now: Date = .now) -> Briefing {
+    Briefing(
+      model: model, isShort: tier(for: request) == .quick && request.screens == 0,
+      passages: guide(for: request, after: opening).map { Briefing.Passage(text: inLanguage($0.text), isKept: $0.isKept) } + (provider.countsInThousandths && !request.photos.isEmpty ? [Briefing.Passage(text: thousandths)] : []),
+      parts: photos(request, countsPixels: !provider.countsInThousandths) + (request.watching == nil ? [.text(context(request, owner, now) + screen(request))] : []) + [.text(spoken(request))]
+    )
   }
 
-  private static func fallbacks(of model: String) -> String? { model == fastModel ? nil : "default" }
+  private static let englishSpeaker = """
+    - The user speaks English, and so do you: every word that you write in ask, done, note and name is in English. The Portuguese words in these instructions only show the format, and mean the same for their English counterparts: "não" is "no", "Salvar" is "Save", "falta" is "still left". The labels are always the ones on the screen, and what the user dictates is written just as it was said. The lines of <history> are written by the app itself, in Portuguese.
+    """
+  private static let translations = [
+    ("- Write ask and done in Brazilian Portuguese, in one short sentence.", "- Write ask and done in English, in one short sentence.\n" + englishSpeaker),
+    ("tells the user in Brazilian Portuguese", "tells the user in English"), ("name says in Portuguese what it is", "name says in English what it is"),
+    ("\"meu nome\" or \"meu telefone\"", "\"my name\" or \"my phone\""), ("as in \"Você quis dizer Filtros?\"", "as in \"Did you mean Filters?\""),
+    ("In a price, \"26 e 40\" is 26,40. In a time, \"5 e meia\" is 5:30.", "In a price, \"twenty six forty\" is 26.40. In a time, \"half past five\" is 5:30."),
+    ("\"ontem\", \"amanhã\" or \"sexta que vem\" is a date such as 14/08/2025", "\"yesterday\", \"tomorrow\" or \"next Friday\" is a date, written the way that field writes them"),
+  ]
 
-  private static func post(_ body: Body, credential: Credential) throws -> URLRequest {
-    var urlRequest = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!, timeoutInterval: 30)
-    urlRequest.httpMethod = "POST"
-    urlRequest.setValue("application/json", forHTTPHeaderField: "content-type")
-    urlRequest.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
-    switch credential {
-    case .apiKey(let key): urlRequest.setValue(key, forHTTPHeaderField: "x-api-key")
-    case .token(let token): urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
-    }
-    if body.fallbacks != nil { urlRequest.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta") }
-    let encoder = JSONEncoder()
-    encoder.keyEncodingStrategy = .convertToSnakeCase
-    encoder.outputFormatting = .sortedKeys
-    urlRequest.httpBody = try encoder.encode(body)
-    return urlRequest
+  private static func inLanguage(_ text: String) -> String {
+    Language.isEnglish ? translations.reduce(text) { $0.replacing($1.0, with: $1.1) } : text
   }
 
-  private static func common(for model: String, after opening: String) -> Body.Text {
-    Body.Text(text: opening + instructions + sighted + (model == fastModel ? "" : "\n\n" + far + "\n" + dated), cacheControl: Body.CacheControl())
+  private static func common(isFast: Bool, after opening: String) -> Briefing.Passage {
+    Briefing.Passage(text: opening + instructions + sighted + (isFast ? "" : "\n\n" + far + "\n" + dated), isKept: true)
   }
 
-  private static func guide(for request: BrainRequest, after opening: String) -> [Body.Text] {
-    if request.watching != nil { return [Body.Text(text: watchful)] }
-    let model = model(for: request), isFast = model == fastModel, common = common(for: model, after: opening)
-    let shown = request.isAboutShowing ? [Body.Text(text: showing, cacheControl: Body.CacheControl())] : []
+  private static func guide(for request: BrainRequest, after opening: String) -> [Briefing.Passage] {
+    if request.watching != nil { return [Briefing.Passage(text: watchful)] }
+    let isFast = tier(for: request) == .quick, common = common(isFast: isFast, after: opening)
+    let shown = request.isAboutShowing ? [Briefing.Passage(text: showing, isKept: true)] : []
     let topics = [(isFast && request.isAboutScrolling, far), (isFast && request.isAboutDays, dated), (!isFast && request.isAboutPlaces, counted), (!isFast && request.isAboutWhoever, conditional), (request.isAboutCopying, copied), (request.isAboutAmounts, spokenAmounts), (request.hasPageToFinish, finishing), (!request.soundalikes.isEmpty, misheard), (request.ownData != nil, owned)]
-    return [common] + shown + topics.filter(\.0).map { Body.Text(text: $0.1) }
+    return [common] + shown + topics.filter(\.0).map { Briefing.Passage(text: $0.1) }
   }
 
   private static func context(_ request: BrainRequest, _ owner: String, _ now: Date) -> String {
-    let day = Date.VerbatimFormatStyle(format: "\(weekday: .wide), \(day: .twoDigits)/\(month: .twoDigits)/\(year: .defaultDigits)",
-                                       locale: Locale(identifier: "pt_BR"), timeZone: .current, calendar: Calendar(identifier: .gregorian))
+    let day = Date.VerbatimFormatStyle(format: Language.isEnglish ? "\(weekday: .wide), \(month: .wide) \(day: .defaultDigits), \(year: .defaultDigits)" : "\(weekday: .wide), \(day: .twoDigits)/\(month: .twoDigits)/\(year: .defaultDigits)",
+                                       locale: Locale(identifier: byLanguage("pt_BR", "en_US")), timeZone: .current, calendar: Calendar(identifier: .gregorian))
     let name = request.ownData == .name && !owner.isEmpty ? "<user>\n\(tamed(owner))\n</user>\n" : ""
-    return (request.isAboutDays || model(for: request) != fastModel ? "<today>\n\(now.formatted(day))\n</today>\n" : "") + name
+    return (request.isAboutDays || tier(for: request) != .quick ? "<today>\n\(now.formatted(day))\n</today>\n" : "") + name
   }
 
-  private static func photos(_ request: BrainRequest) -> [Body.Content] {
+  private static func photos(_ request: BrainRequest, countsPixels: Bool) -> [Briefing.Part] {
     request.frames.flatMap { [.text(String(format: "%.1f seconds ago:", $0.age)), .photo($0.photo)] }
       + request.photos.enumerated().flatMap { index, photo in
-        [.text("Screen \(index + 1), \(photo.showsMouse ? "a close-up of a part of the other, " : photo.isCloseUp ? "the close-up you asked for, as sharp as it gets, " : "")\(photo.width)x\(photo.height) pixels:"), .photo(photo)]
+        [.text("Screen \(index + 1), \(photo.showsMouse ? "a close-up of a part of the other, " : photo.isCloseUp ? "the close-up you asked for, as sharp as it gets, " : "")\(countsPixels ? "\(photo.width)x\(photo.height) pixels" : "places from 0 to 1000"):"), .photo(photo)]
       }
   }
 
   private static func screen(_ request: BrainRequest) -> String {
     let spoken = [request.utterance, request.otherReading, request.pending?.request, request.pending?.question].compactMap(\.self) + request.later
-    let isFast = model(for: request) == fastModel
+    let isFast = tier(for: request) == .quick
     let line = { (item: ScreenElement) in request.snapshot.line(for: item) + (isFast && request.leaves(item) ? " (left to the user)" : "") }
     let closest = request.snapshot.closest(to: spoken + (request.leansOnTheLast ? request.recent.suffix(1) : [])).map(line)
     return "<screen>\n\(request.snapshot.outline(line))\n</screen>" + (closest.isEmpty ? "" : "\n<closest>\n\(closest.joined(separator: "\n"))\n</closest>") + soundalikes(request)
@@ -389,6 +316,8 @@ extension ClaudeBrain {
     let note = request.stillShowsWhatWasClicked ? "\n<note>\nThe last line of <history> was done for this <request>, and the screen changed. If that was all they asked, answer only with done.\n</note>" : ""
     return "\(recent)\(pending)\(earlier)\(done)\(finished)\(drawn(request))\(mouse(request))\(pictures)<request>\n\(request.left ?? request.utterance)\n</request>\(other)\(later)\(note)"
   }
+
+  private static let thousandths = "Every place in a picture is [x,y], never [y,x], and is not counted in pixels: x goes from 0 at its left edge to 1000 at its right edge, and y from 0 at its top edge to 1000 at its bottom edge. An area is [left,top,right,bottom]."
 
   /// Vigiar é outra tarefa: só dizer se já aconteceu.
   private static let watchful = """
@@ -535,16 +464,23 @@ extension ClaudeBrain {
 private extension ModelCall {
   static let lettersPerToken = 3
 
-  mutating func add(_ event: ClaudeBrain.Event, after time: Duration) {
+  mutating func add(_ received: Received, after time: Duration) {
     total = time / .milliseconds(1)
-    if let first = event.message?.usage {
-      usage = Usage(input: first.inputTokens ?? 0, output: 0, cacheRead: first.cacheReadInputTokens ?? 0, cacheWrite: first.cacheCreationInputTokens ?? 0)
-    }
-    if let text = event.delta?.text {
+    if let usage = received.usage { self.usage = usage }
+    if let text = received.text {
       firstToken = firstToken ?? total
       letters += text.count
       usage.output = letters / Self.lettersPerToken
     }
-    if let output = event.usage?.outputTokens { usage.output = output }
+    if let output = received.output { usage.output = output }
+  }
+}
+
+private extension BrainRequest {
+  var inThousandths: BrainRequest {
+    var request = self
+    request.photos = photos.map(\.inThousandths)
+    request.frames = frames.map { Frame($0.photo.inThousandths, age: $0.age) }
+    return request
   }
 }

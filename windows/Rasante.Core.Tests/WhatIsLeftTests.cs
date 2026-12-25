@@ -49,7 +49,7 @@ public class WhatIsLeftTests
 
     private static string Said(BrainRequest request)
     {
-        using var message = ClaudeBrain.UrlRequest(request, new Credential.ApiKey("chave"));
+        using var message = ModelBrain.UrlRequest(request, new Credential.ApiKey("chave"));
         return (string)JsonNode.Parse(message.Content!.ReadAsStream())!["messages"]![0]!["content"]!.AsArray()[^1]!["text"]!;
     }
 

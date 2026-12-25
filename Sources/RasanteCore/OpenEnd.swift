@@ -1,6 +1,6 @@
 struct OpenEnd: Sendable {
   private static let keepers: Set = ["salvar", "gravar", "guardar", "aplicar", "save", "apply"]
-  private static let movers: Set = ["continuar", "avancar", "prosseguir", "continue"]
+  private static let movers = Worded(["continuar", "avancar", "prosseguir", "continue"], english: ["continuar", "avancar", "prosseguir", "continue", "next", "proceed"])
   private static let choices: Set = ["radio", "checkbox", "toggle", "slider", "item"]
   private static let searches: Set = ["busca", "buscar", "filtrar", "filtro", "find", "pesquisa", "pesquisar", "procurar", "search"]
 

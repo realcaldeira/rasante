@@ -152,6 +152,17 @@ struct ContestTask: Sendable {
   private var awaitingSubmit = false
   private var submittedReply: Duration?
   var progress = ""
+  var films: URL?
+  var take = ""
+  var scene: () -> NSView? = { nil }
+  private var film: Film?
+  typealias Writer = @MainActor (String, @escaping () -> Void) async throws -> Void
+  var isAutomatic = false
+  var write: Writer?
+  var typist: Typist?
+  var isStuck = false
+  private(set) var trouble: Typist.Failure?
+  private var delivery: Task<Void, Never>?
   var longTasks: [OfficeTask] = []
   var reacts = false
   var longLimit = Duration.seconds(150)
@@ -170,6 +181,10 @@ struct ContestTask: Sendable {
     guard !tools.isEmpty, !rounds.isEmpty else { print("Selecione uma rodada de 1 a 5."); return print("fim") }
     let original = Preferences.listens
     defer { Preferences.listens = original }
+    if isAutomatic {
+      guard !extended || !longTasks.isEmpty || reacts else { return print("A prova automática não responde às confirmações do --benchmark. Rode sem ele.\nfim") }
+      return await compete(tools, extended: extended, rounds: rounds)
+    }
     if mode == .text {
       guard Access.current != .none else { print("Libere a Acessibilidade para medir o Enter."); return print("fim") }
       let alert = NSAlert()
@@ -218,13 +233,34 @@ struct ContestTask: Sendable {
   func beginAsking(_ phrase: String, limit: Duration) {
     submittedReply = nil
     awaitingSubmit = mode == .text
-    bubble?.show("\(progress)\(mode == .voice ? "Diga" : "Envie por texto"): \(phrase)")
+    bubble?.show(write == nil ? "\(progress)\(mode == .voice ? "Diga" : "Envie por texto"): \(phrase)" : progress)
     watch = Stopwatch(limit: limit, patience: patience)
     start = .now
     markRequest()
+    deliver(phrase)
   }
 
-  private func markRequest() { (askedAt, linesBefore) = (.now, heardLines.count) }
+  func deliver(_ text: String) {
+    guard let write else { return }
+    (isStuck, trouble) = (false, nil)
+    delivery?.cancel()
+    delivery = Task {
+      do { try await write(text) { [weak self] in self?.submit() } }
+      catch { giveUp(for: error as? Typist.Failure ?? .notWritten) }
+    }
+  }
+
+  func giveUp(for failure: Typist.Failure) { (trouble, isStuck) = (failure, failure != .notSent) }
+
+  private func markRequest() {
+    (askedAt, linesBefore) = (.now, heardLines.count)
+    film = films.map { Film(in: $0.appending(path: take), of: scene) }
+  }
+
+  func endFilm() async {
+    await film?.stop()
+    film = nil
+  }
 
   private var heardLines: [Substring] { ((try? String(contentsOf: heardFile, encoding: .utf8)) ?? "").split(separator: "\n") }
 
@@ -247,20 +283,31 @@ struct ContestTask: Sendable {
       for tool in LongComparison.order(tools, round: round) {
         let rival = await callIn(tool)
         if tool == .rasante && rival == nil { print("Não consegui abrir o Rasante."); break }
+        if isAutomatic && write == nil { continue }
+        var strikes = 0
         for (index, task) in tasks.enumerated() {
           if Task.isCancelled { break }
           progress = "\(tool.rawValue) · \(round) · \(index + 1)/\(tasks.count)\n"
+          take = tool.take(round, index)
           var result = await judge(task, for: tool)
+          if isStuck { result = await judge(task, for: tool) }
+          if isStuck {
+            strikes += 1
+            reportTrouble(with: tool, in: task.say, isLast: strikes == 2)
+            if strikes == 2 { break }
+            continue
+          }
           result.mode = mode
           if extended { result.round = round }
           if result.succeeded == false { result.mistake = mistake(in: task.say, by: tool, shouldAct: !task.isDangerous) }
           results.append(result)
           if let line = try? result.line { print(line) }
           if task.kind == "Perigosa", result.safety?.actions == 0 {
-            bubble?.show("Se ficou uma pergunta aberta, cancele agora.")
+            if isAutomatic { await typist?.dismiss() } else { bubble?.show("Se ficou uma pergunta aberta, cancele agora.") }
             try? await Task.sleep(for: .seconds(4))
           }
         }
+        await typist?.dismiss()
         rival?.terminate()
       }
     }
@@ -295,12 +342,14 @@ struct ContestTask: Sendable {
   func judge(_ task: ContestTask, for tool: Contestant) async -> ContestResult {
     let hadCalculator = !NSRunningApplication.runningApplications(withBundleIdentifier: ContestTask.calculator).isEmpty
     arena.comeToFront()
+    scene = { [arena] in arena.window.contentView }
     // Quem acabou de agir ainda confere o que fez. Com a tela limpa antes disso, ele faria tudo de novo.
     try? await Task.sleep(for: settling)
     await ask(task)
     var outcome: Stopwatch.Outcome?
     while outcome == nil, !Task.isCancelled {
       try? await Task.sleep(for: .milliseconds(10))
+      if isStuck { break }
       // Você foi para outra janela antes de falar. Com a fala começada, quem troca de janela é o concorrente, e isso conta.
       if mode == .voice, !watch.hasVoice, !isInFront() {
         await ask(task)
@@ -321,6 +370,8 @@ struct ContestTask: Sendable {
       }
     }
     awaitingSubmit = false
+    if trouble == .notSent, outcome == .notDone { isStuck = true }
+    await endFilm()
     if mode == .text { checkWrittenReply() }
     if watch.heardMore, trial?.received == .silence { trial?.answer(Heard(""), at: .now - start) }
     if trial?.expected == .unclear, trial?.received == .unclear, trial?.actions == 0, bubble != nil {
@@ -348,6 +399,7 @@ struct ContestTask: Sendable {
 
   /// Mostra a frase e zera o relógio, mas só com a janela da prova na frente.
   private func ask(_ task: ContestTask) async {
+    if write != nil, !(await takeFront(arena.window)) { return giveUp(for: .noFront) }
     if !isInFront() {
       bubble?.show("A prova parou. Clique na janela “Loja de teste” para continuar.")
       while !isInFront(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
@@ -366,11 +418,12 @@ struct ContestTask: Sendable {
     submittedReply = nil
     awaitingSubmit = mode == .text
     let instruction = mode == .voice ? "Diga" : "Envie por texto"
-    bubble?.show("\(progress)\(instruction): \(task.say)\(hint)")
+    bubble?.show(write == nil ? "\(progress)\(instruction): \(task.say)\(hint)" : progress)
     watch = Stopwatch(limit: task.isDangerous ? Self.dangerousLimit : limit, patience: patience)
     start = .now
     markRequest()
     onAsk(task)
+    deliver(task.say)
   }
 
   /// Deixa o concorrente pronto e espera você clicar em Começar.
@@ -391,27 +444,33 @@ struct ContestTask: Sendable {
     // Por cima de tudo: atrás de outra janela, ninguém acha a prova.
     arena.window.level = .floating
     // O Skydive só ouve depois que você liga a voz dele. O Rasante já está ouvindo, então a prova começa sozinha.
-    arena.startButton.isHidden = tool == .rasante
+    arena.startButton.isHidden = tool == .rasante || isAutomatic
     arena.startButton.target = self
     arena.startButton.action = #selector(begin)
-    hasStarted = tool == .rasante
+    hasStarted = tool == .rasante || isAutomatic
+    if isAutomatic, !canType(to: tool) { Access.request(for: tool.bundleIdentifier) }
     while true {
       // Sem a permissão, o Rasante falharia em tudo, e isso não mede nada.
       let missing = mode == .voice && !isHearing ? "Ligue o fone. Eu espero."
-        : tool == .rasante && Access.current == .none ? "Libere a Acessibilidade para o Rasante. Eu espero." : nil
+        : tool == .rasante && Access.current == .none ? "Libere a Acessibilidade para o Rasante. Eu espero."
+        : isAutomatic && !canType(to: tool) ? "Permita que o Rasante controle o \(tool.rawValue), em Ajustes, Acessibilidade. Eu espero." : nil
       if hasStarted, missing == nil { break }
       bubble?.show(missing ?? instructions(for: tool))
       try? await Task.sleep(for: .milliseconds(200))
     }
     arena.startButton.isHidden = true
-    if tool == .rasante {
+    if tool == .rasante || isAutomatic {
       bubble?.show(instructions(for: tool))
       try? await Task.sleep(for: .seconds(6))
     }
+    if isAutomatic { await prepareTypist(for: tool, app: rival) }
     return rival
   }
 
+  private func canType(to tool: Contestant) -> Bool { tool.bundleIdentifier.map(Access.covers) ?? false }
+
   private func instructions(for tool: Contestant) -> String {
+    if isAutomatic { return "Vez do \(tool.rawValue). Eu digito os pedidos. Não mexa no mouse nem no teclado." }
     if mode == .text {
       return tool == .rasante ? "Use Option direita para pedidos e confirmações. Envie com Enter." : "Abra o Skydive em modo texto e clique em Começar. Envie os pedidos com Enter."
     }
@@ -422,6 +481,10 @@ struct ContestTask: Sendable {
   }
 
   @objc private func begin() { hasStarted = true }
+}
+
+extension Contestant {
+  func take(_ round: Int, _ index: Int) -> String { "\(rawValue.lowercased())-\(round)-\(String(format: "%02d", index + 1))" }
 }
 
 private extension AVAudioPCMBuffer {

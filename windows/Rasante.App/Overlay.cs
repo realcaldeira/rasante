@@ -16,9 +16,10 @@ internal sealed class Overlay : Window
     private PixelRect? place;
     private bool takesClicks, takesFocus;
 
-    public Overlay(string name, UIElement content)
+    public Overlay(Func<string> name, UIElement content)
     {
-        Title = name;
+        Title = name();
+        Surroundings.Changed += () => Title = name();
         Content = content;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;

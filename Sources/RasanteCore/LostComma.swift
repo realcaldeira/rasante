@@ -9,11 +9,12 @@ extension String {
   private static let these: Set = ["aquela", "aquelas", "aquele", "aqueles", "essa", "essas", "esse", "esses", "esta", "estas", "este", "estes", "isso", "isto"]
   private static let articles: Set = ["a", "as", "da", "das", "do", "dos", "em", "na", "nas", "no", "nos", "o", "os"]
   private static let sides = [["de", "cima"], ["de", "baixo"], ["da", "direita"], ["da", "esquerda"], ["do", "meio"], ["do", "lado"], ["do", "fim"], ["do", "comeco"]]
-  private static let others: Set = BrainRequest.places.union(["outra", "outras", "outro", "outros", "proxima", "proximo", "anterior"])
+  private static let others: Set = BrainRequest.places.portuguese.union(["outra", "outras", "outro", "outros", "proxima", "proximo", "anterior"])
   private static let inside: Set = ["da", "das", "do", "dos", "em", "na", "nas", "no", "nos"], clicks: Set = ["aperta", "aperte", "clica", "clique", "va", "vai"]
   private static let openers: Set = ["agora", "ah", "e", "ei", "entao", "espera", "mas", "opa", "perai"]
 
   func withLostComma(on screen: Snapshot) -> String {
+    if Language.isEnglish { return self }
     let spoken = split(whereSeparator: \.isWhitespace), plain = spoken.map { words(String($0)).joined(separator: " ") }
     guard let no = plain.indices.dropFirst().first(where: { plain[$0] == "nao" }), no + 2 < plain.count, Self.picks.contains(plain[no + 1]), spoken[no].last?.isPunctuation == false else { return self }
     let start = spoken[..<no].lastIndex { $0.last?.isPunctuation ?? false }.map { $0 + 1 } ?? 0

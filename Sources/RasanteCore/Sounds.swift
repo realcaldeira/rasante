@@ -42,8 +42,8 @@ struct Sound: Equatable, Sendable {
 extension Snapshot {
   private static let farthestSound = 0.45
   private static let mostSounds = 4
-  private static let openers: Set<String> = ["clica", "clique", "clicar", "abre", "abra", "abrir", "aperta", "aperte", "seleciona", "escolhe", "marca", "entra", "vai"]
-  private static let links: Set<String> = ["em", "no", "na", "nos", "nas", "o", "a", "os", "as", "ai", "de", "do", "da", "aqui", "ou", "com", "para", "pra"]
+  private static let openers = Worded(["clica", "clique", "clicar", "abre", "abra", "abrir", "aperta", "aperte", "seleciona", "escolhe", "marca", "entra", "vai"], english: ["click", "open", "press", "tap", "hit", "select", "choose", "pick", "go", "launch"])
+  private static let links = Worded(["em", "no", "na", "nos", "nas", "o", "a", "os", "as", "ai", "de", "do", "da", "aqui", "ou", "com", "para", "pra"], english: ["on", "in", "at", "the", "a", "an", "to", "into", "here", "there", "or", "with", "for", "up"])
   private static let pressable: Set<String> = ["button", "link", "item", "menu", "radio", "toggle", "checkbox", "tab"]
 
   func soundingLike(_ spoken: [String]) -> [ScreenElement] {

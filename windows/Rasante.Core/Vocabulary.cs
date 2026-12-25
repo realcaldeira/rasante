@@ -12,7 +12,7 @@ public sealed partial class ReflexParser
     internal string? RecoveredLabel(Heard heard, IEnumerable<string> labels)
     {
         var readings = heard.Readings;
-        if (readings.Count != 2 || readings.Any(reading => reading.HasNo)) return null;
+        if (IsEnglish || readings.Count != 2 || readings.Any(reading => reading.HasNo)) return null;
         if (readings.FirstOrDefault(reading => reading.Length == 1) is not { } brief || readings.FirstOrDefault(reading => reading.Length >= 3) is not { } full) return null;
         var name = Words(brief.Text);
         if (Words(full.Text) is not ["e", "em", var said, ..] || said != name[0]) return null;
@@ -51,7 +51,7 @@ public sealed partial class ReflexParser
 
     internal Heard VisualReading(Heard heard, IReadOnlyList<string> labels)
     {
-        if (heard.Pending is not null || heard.Readings.Any(reading => reading.HasNo)) return heard;
+        if (IsEnglish || heard.Pending is not null || heard.Readings.Any(reading => reading.HasNo)) return heard;
         string?[] colors = [.. heard.Readings.Select(reading => Parse(reading.Text) is Step.Click(var name) && !IsAmong(labels, name)
             && Words(name) is [var shape, var color] && CircleSounds.Contains(shape) && SpokenColors.Contains(color) ? color : null)];
         return colors.Distinct().ToArray() is [{ } only] ? new($"Clica no círculo {only}") : heard;
@@ -67,7 +67,7 @@ public sealed partial class Engine
     internal async Task<Outcome?> CorrectedClick(Heard heard, EarlyRequest? early, IReadOnlyList<LabelCorrection> corrections, CancellationToken cancel)
     {
         if ((await ScreenOf(early) ?? await TryRead(cancel)) is not { } screen || parser.CorrectedLabel(heard, screen, corrections) is not { } name) return null;
-        if (!await companion.Confirm($"Você quis dizer clicar em “{Core.Snapshot.ShortName(name)}” no {screen.AppName}?", cancel)) return cancel.IsCancellationRequested ? new Outcome.Cancelled() : new Outcome.Declined();
+        if (!await companion.Confirm(Tr($"Você quis dizer clicar em “{Core.Snapshot.ShortName(name)}” no {screen.AppName}?", $"Did you mean click “{Core.Snapshot.ShortName(name)}” in {screen.AppName}?"), cancel)) return cancel.IsCancellationRequested ? new Outcome.Cancelled() : new Outcome.Declined();
         if (cancel.IsCancellationRequested || await TryRead(cancel) is not { } now || (now.AppId, now.WindowTitle) != (screen.AppId, screen.WindowTitle)
             || parser.CorrectedLabel(heard, now, corrections) != name || TargetMatcher.MatchTarget(name, now.Elements) is not TargetMatch.Found(var item)) return new Outcome.Cancelled();
         try
@@ -75,12 +75,12 @@ public sealed partial class Engine
             return await Attempt(new Step.ClickRef(item.Ref), now, new(now.AppId, now.AppName), cancel) switch
             {
                 Attempted.Performed => new Outcome.Done(""),
-                Attempted.Different => new Outcome.Done("Cliquei, mas não vi nada mudar na tela."),
+                Attempted.Different => new Outcome.Done(Tr("Cliquei, mas não vi nada mudar na tela.", "I clicked, but I didn't see anything change on the screen.")),
                 Attempted.Ended(var outcome) => outcome,
-                _ => new Outcome.Failed("O alvo mudou. Confira a tela."),
+                _ => new Outcome.Failed(Tr("O alvo mudou. Confira a tela.", "The target changed. Check the screen.")),
             };
         }
-        catch { return cancel.IsCancellationRequested ? new Outcome.Cancelled() : new Outcome.Failed("Confira o resultado antes de repetir."); }
+        catch { return cancel.IsCancellationRequested ? new Outcome.Cancelled() : new Outcome.Failed(Tr("Confira o resultado antes de repetir.", "Check the result before trying again.")); }
     }
 
     private static async Task<Snapshot?> ScreenOf(EarlyRequest? early)

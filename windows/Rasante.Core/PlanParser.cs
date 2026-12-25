@@ -41,7 +41,7 @@ public abstract record PlanLine
     internal string Kind => Log.KindOf(this is Step step ? step.Value : this);
 }
 
-public sealed class InvalidPlanLineException(string line) : Exception("O modelo respondeu fora do formato combinado.")
+public sealed class InvalidPlanLineException(string line) : Exception(Tr("O modelo respondeu fora do formato combinado.", "The model's reply wasn't in the agreed format."))
 {
     public string Line { get; } = line;
 }

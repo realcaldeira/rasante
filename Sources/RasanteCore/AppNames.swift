@@ -9,6 +9,8 @@ struct AppNames: Sendable {
     brands = byFoldedName.map { (words($0.key), $0.value) }.filter { Set($0.0).isDisjoint(with: ["de", "do", "da", "dos", "das", "as"]) }
   }
 
+  func exact(_ spoken: String) -> String? { byFoldedName[fold(spoken)] }
+
   /// O nome inteiro; senão o único app com essas palavras no nome; senão o único que soa quase igual.
   func closest(to spoken: String) -> String? {
     if let app = byFoldedName[fold(spoken)] { return app }

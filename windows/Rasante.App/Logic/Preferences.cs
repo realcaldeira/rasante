@@ -9,8 +9,11 @@ namespace Rasante.App;
 public sealed class Preferences
 {
     private readonly string path;
-    private volatile bool listens, showsCursor, showsCaptions, showsTag, needsName, seesScreen;
+    private volatile bool listens, showsCursor, showsCaptions, showsTag, needsName, seesScreen, knowsPlanUse;
     private volatile Pace pace;
+    private volatile Language language;
+    private volatile Provider provider;
+    private volatile IReadOnlyDictionary<Provider, string> models;
     private volatile IReadOnlyList<Routine> routines;
     private volatile IReadOnlyList<LabelCorrection> corrections;
 
@@ -31,6 +34,10 @@ public sealed class Preferences
         needsName = Flag("needsName", false);
         seesScreen = Flag("seesScreen", false);
         pace = Named(TextOf(saved?["pace"]));
+        language = Languages.Named(TextOf(saved?["language"]));
+        provider = Providers.All.FirstOrDefault(each => each.Name == TextOf(saved?["provider"]));
+        knowsPlanUse = Flag("knowsPlanUse", false);
+        models = Providers.All.Select(each => (Provider: each, Model: TextOf((saved?["models"] as JsonObject)?[each.Name]))).Where(each => each.Model is not null).ToDictionary(each => each.Provider, each => each.Model!);
         routines = ListOf(saved?["routines"], RoutineOf);
         corrections = ListOf(saved?["corrections"], CorrectionOf);
     }
@@ -45,6 +52,21 @@ public sealed class Preferences
     /// <summary>Desligado de fábrica: uma foto da tela só vai para a IA depois do seu sim.</summary>
     public bool SeesScreen { get => seesScreen; set { seesScreen = value; Save(); } }
     public Pace Pace { get => pace; set { pace = value; Save(); } }
+    public Language Language { get => language; set { language = value; Save(); } }
+    public bool KnowsPlanUse { get => knowsPlanUse; set { knowsPlanUse = value; Save(); } }
+    public ModelChoice Choice
+    {
+        get => ChoiceOf(provider);
+        set
+        {
+            Dictionary<Provider, string> next = new(models);
+            next.Remove(value.Provider);
+            if (value.Model is { } model) next[value.Provider] = model.Id;
+            (provider, models) = (value.Provider, next);
+            Save();
+        }
+    }
+    public ModelChoice ChoiceOf(Provider provider) => new(provider, models.GetValueOrDefault(provider));
     public IReadOnlyList<Routine> Routines { get => routines; set { routines = value; Save(); } }
     public IReadOnlyList<LabelCorrection> Corrections { get => corrections; set { corrections = value; Save(); } }
 
@@ -79,6 +101,8 @@ public sealed class Preferences
         {
             ["listens"] = listens, ["showsCursor"] = showsCursor, ["showsCaptions"] = showsCaptions,
             ["showsTag"] = showsTag, ["needsName"] = needsName, ["seesScreen"] = seesScreen, ["pace"] = Name(pace),
+            ["language"] = language.Code, ["provider"] = provider.Name, ["knowsPlanUse"] = knowsPlanUse,
+            ["models"] = new JsonObject(models.Select(each => KeyValuePair.Create(each.Key.Name, (JsonNode?)each.Value))),
             ["routines"] = ArrayOf(routines, routine => new JsonObject { ["name"] = routine.Name, ["commands"] = ArrayOf(routine.Commands, command => JsonValue.Create(command)) }),
             ["corrections"] = ArrayOf(corrections, correction => new JsonObject { ["app"] = correction.AppId, ["spoken"] = correction.Spoken, ["label"] = correction.Label }),
         };

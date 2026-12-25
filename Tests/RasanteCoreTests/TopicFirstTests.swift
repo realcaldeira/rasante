@@ -183,7 +183,7 @@ struct TopicFirstTests {
   ]) func anOrderThatNamesTheThingFirstIsReadOnceByABetterModel(said: String) {
     let one = request(said)
     #expect(one.soundsLikeTalk)
-    #expect(ClaudeBrain.model(for: one) == "claude-sonnet-5-5")
+    #expect(ModelBrain.model(for: one) == "claude-sonnet-5-5")
     #expect(!one.isForTheStrongModel(Self.click))
   }
 
@@ -195,15 +195,15 @@ struct TopicFirstTests {
     "o relatório ela manda", "ela todo dia marca aqui", "o sistema salva tudo", "pro chefe ela manda tudo na sexta", "embaixo do prédio o seu João abre a loja", "o João abre a porta e entra", "a moça que me falou escreve para a revista", "a Bia apaga todos na sexta",
   ]) func talkIsStillDoubtedBeforeActing(said: String) {
     let one = request(said)
-    #expect(ClaudeBrain.model(for: one) == "claude-haiku-5-5")
+    #expect(ModelBrain.model(for: one) == "claude-haiku-5-5")
     #expect(one.isForTheStrongModel(Self.click))
   }
 
   @Test func onlyTheFirstLookAtTheRequestChanges() {
     let said = "O botão continuar clica nele"
-    #expect(ClaudeBrain.model(for: request(said, failures: 1)) == "claude-opus-5-6")
-    #expect(ClaudeBrain.model(for: request(said, history: ["clicar em “Continuar”"])) == "claude-haiku-5-5")
-    #expect(ClaudeBrain.model(for: request("clica no botão continuar")) == "claude-haiku-5-5")
+    #expect(ModelBrain.model(for: request(said, failures: 1)) == "claude-opus-5-6")
+    #expect(ModelBrain.model(for: request(said, history: ["clicar em “Continuar”"])) == "claude-haiku-5-5")
+    #expect(ModelBrain.model(for: request("clica no botão continuar")) == "claude-haiku-5-5")
   }
 
   @Test func whoActsOnItIsNotAskedTwice() async {

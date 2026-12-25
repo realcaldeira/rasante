@@ -35,10 +35,11 @@ struct CaptionStage: View {
 
   var body: some View {
     CaptionCard(caption: model.caption, model: model)
-      .scaleEffect(model.isShown || reducesMotion ? 1 : 0.94, anchor: UnitPoint(model.corner))
+      .scaleEffect(model.isShown || reducesMotion ? 1 : 0.9, anchor: UnitPoint(model.corner))
+      .blur(radius: model.isShown || reducesMotion ? 0 : 6)
       .opacity(model.isShown ? 1 : 0)
-      .animation(reducesMotion ? nil : .smooth(duration: 0.26), value: model.caption)
-      .animation(.smooth(duration: model.isShown ? 0.24 : 0.16), value: model.isShown)
+      .animation(reducesMotion ? nil : .spring(duration: 0.32, bounce: 0.16), value: model.caption)
+      .animation(model.isShown ? .spring(duration: 0.34, bounce: 0.24) : .smooth(duration: 0.16), value: model.isShown)
       .padding(Self.margin)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: model.corner)
   }
@@ -47,7 +48,6 @@ struct CaptionStage: View {
 struct CaptionCard: View {
   static let textWidth = 400.0
   private static let mostWords = 34
-  private static let foam = Color(red: 0.72, green: 0.89, blue: 0.92)
   let caption: Caption
   /// nil quando é só para medir.
   var model: CaptionModel?
@@ -58,7 +58,7 @@ struct CaptionCard: View {
       VStack(alignment: .leading, spacing: 7) {
         ForEach(Array(caption.text.split(separator: "\n").enumerated()), id: \.offset) { _, line in words(line) }
         if let step = caption.step {
-          Text(step).font(.system(size: 14, weight: .medium)).foregroundStyle(Self.foam).lineLimit(2)
+          Text(step).font(.system(size: 14, weight: .medium)).foregroundStyle(Sea.foam).lineLimit(2)
             .frame(maxWidth: Self.textWidth, alignment: .leading).fixedSize()
             .contentTransition(.opacity).transition(.blurReplace)
         }
@@ -69,10 +69,11 @@ struct CaptionCard: View {
     .padding(.horizontal, 20)
     .padding(.vertical, 16)
     .background {
-      RoundedRectangle(cornerRadius: 24, style: .continuous)
-        .fill(Color(red: 0.035, green: 0.16, blue: 0.2).opacity(0.95))
-        .strokeBorder(.white.opacity(0.13))
-        .shadow(color: .black.opacity(0.28), radius: 13, y: 5)
+      let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+      shape.fill(LinearGradient(colors: [Color(red: 0.05, green: 0.25, blue: 0.31), Color(red: 0.02, green: 0.12, blue: 0.155)], startPoint: .top, endPoint: .bottom).opacity(0.97))
+        .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
+      Tide(look: caption.look, level: model?.level).clipShape(shape)
+      shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.32), .white.opacity(0.07)], startPoint: .top, endPoint: .bottom))
     }
     .environment(\.colorScheme, .dark)
   }
@@ -83,7 +84,7 @@ struct CaptionCard: View {
     return WordFlow(maxWidth: Self.textWidth) {
       if first > 0 { Text("…") }
       ForEach(Array(all.enumerated().dropFirst(first)), id: \.offset) { _, word in
-        Text(word).contentTransition(.opacity).transition(.blurReplace)
+        Text(word).contentTransition(.opacity).transition(.blurReplace.combined(with: .offset(y: 7)))
       }
     }
     .font(.system(size: 19, weight: .medium))
@@ -96,17 +97,17 @@ struct CaptionCard: View {
     switch caption.look {
     case .heard: VoiceBars(level: model?.level)
     case .working: FlyingArrow()
-    case .done: Image(systemName: "checkmark.circle.fill").font(.system(size: 22)).foregroundStyle(.green)
-    case .question: Image(systemName: "hand.raised.fill").font(.system(size: 19)).foregroundStyle(.orange)
-    case .writing: Image(systemName: "pencil").font(.system(size: 20, weight: .semibold)).foregroundStyle(.orange)
+    case .done: Tick()
+    case .question: Greeting(symbol: "hand.raised.fill")
+    case .writing: Greeting(symbol: "pencil")
     case .notice: EmptyView()
     }
   }
 
   private var buttons: some View {
     HStack(spacing: 9) {
-      AnswerButton(title: "Fazer", isMain: true) { model?.onAnswer(true) }
-      AnswerButton(title: "Não fazer", isMain: false) { model?.onAnswer(false) }
+      Button(tr("Fazer", "Do it")) { model?.onAnswer(true) }.buttonStyle(SeaButton(weight: .main))
+      Button(tr("Não fazer", "Don't do it")) { model?.onAnswer(false) }.buttonStyle(SeaButton())
     }
   }
 
@@ -121,17 +122,66 @@ struct CaptionCard: View {
   }
 }
 
-private struct AnswerButton: View {
-  let title: String, isMain: Bool, action: () -> Void
+private struct Tide: View {
+  let look: Caption.Look, level: VoiceLevel?
+  @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+  private var color: Color {
+    switch look {
+    case .question, .writing: Sea.ember
+    case .done: Sea.mint
+    default: Color(red: 0.16, green: 0.56, blue: 0.65)
+    }
+  }
 
   var body: some View {
-    Button(action: action) {
-      Text(title).font(.system(size: 14, weight: .semibold)).padding(.horizontal, 17).frame(height: 32)
-        .foregroundStyle(isMain ? Color(red: 0.12, green: 0.07, blue: 0) : .white)
-        .background(isMain ? Color.orange : .white.opacity(0.16), in: .capsule)
-        .contentShape(.capsule)
+    TimelineView(.animation(minimumInterval: 1 / 60, paused: reducesMotion || level == nil)) { timeline in
+      let time = reducesMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
+      Canvas { context, size in
+        let voice = look == .heard ? level?.current ?? 0 : 0, pace = look == .working ? 2.1 : 1
+        for (rest, reach, length, speed, strength) in [(9.0, 13.0, 47.0, 1.5, 0.26), (5.0, 9.0, 33.0, 2.3, 0.34)] {
+          var water = Path()
+          water.move(to: CGPoint(x: 0, y: size.height))
+          for x in stride(from: 0, through: size.width + 4, by: 4) {
+            let sway = 0.7 * sin(x / length - time * speed * pace) + 0.3 * sin(x / (length * 0.45) - time * speed * pace * 1.7 + rest)
+            water.addLine(to: CGPoint(x: x, y: size.height - rest - reach * 0.7 * voice - (1.6 + reach * 0.42 * voice) * sway))
+          }
+          water.addLine(to: CGPoint(x: size.width, y: size.height))
+          water.closeSubpath()
+          context.fill(water, with: .color(color.opacity(strength)))
+        }
+      }
     }
-    .buttonStyle(.plain)
+    .accessibilityHidden(true)
+  }
+}
+
+private struct Tick: View {
+  @State private var isDrawn = false
+  @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+  var body: some View {
+    ZStack {
+      Circle().fill(Sea.mint).scaleEffect(isDrawn ? 1 : 0.3)
+      Path { $0.addLines([CGPoint(x: 7.5, y: 13.5), CGPoint(x: 11.4, y: 17.4), CGPoint(x: 18.4, y: 9.2)]) }
+        .trim(from: 0, to: isDrawn ? 1 : 0)
+        .stroke(Color(red: 0.02, green: 0.17, blue: 0.2), style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
+        .animation(reducesMotion ? nil : .easeOut(duration: 0.24).delay(0.1), value: isDrawn)
+    }
+    .frame(width: 26, height: 26)
+    .animation(reducesMotion ? nil : .spring(duration: 0.34, bounce: 0.45), value: isDrawn)
+    .onAppear { isDrawn = true }
+  }
+}
+
+private struct Greeting: View {
+  let symbol: String
+  @State private var arrivals = 0
+
+  var body: some View {
+    Image(systemName: symbol).font(.system(size: 20, weight: .semibold)).foregroundStyle(Sea.warmth)
+      .symbolEffect(.wiggle, options: .nonRepeating, value: arrivals)
+      .onAppear { arrivals += 1 }
   }
 }
 
@@ -153,7 +203,7 @@ private struct VoiceBars: View {
       HStack(spacing: 3.5) {
         ForEach(0..<4, id: \.self) { index in
           let sway = 0.72 + 0.28 * sin(time * 9 + Double(index) * 1.7)
-          Capsule().fill(.orange).frame(width: 4, height: 5 + 19 * voice * sway)
+          Capsule().fill(Sea.warmth).frame(width: 4, height: 5 + 19 * voice * sway)
         }
       }
       .frame(width: 26, height: 26)
@@ -169,7 +219,7 @@ private struct FlyingArrow: View {
     TimelineView(.animation(minimumInterval: 1 / 60, paused: reducesMotion)) { timeline in
       let time = reducesMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
       Path(Guide.arrow).applying(CGAffineTransform(translationX: 25, y: 11).scaledBy(x: 0.68, y: 0.68).rotated(by: 1.75).scaledBy(x: 1, y: -1))
-        .fill(.orange)
+        .fill(Sea.warmth)
         .rotationEffect(.degrees(6 * sin(time * 3.4)))
         .offset(x: 2 * sin(time * 2.3), y: 2.5 * cos(time * 3.4))
     }

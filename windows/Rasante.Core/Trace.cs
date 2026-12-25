@@ -12,11 +12,11 @@ public readonly record struct TokenUsage(int Input = 0, int Output = 0, int Cach
     internal int Prompt => Input + CacheRead + CacheWrite;
 }
 
-public sealed record ModelCall(string Model, double? FirstToken = null, double Total = 0, TokenUsage Usage = default)
+public sealed record ModelCall(string Model, double? FirstToken = null, double Total = 0, TokenUsage Usage = default, bool? IsInPlan = null)
 {
     private const int LongPrompt = 100_000;
 
-    public double? Cost => CostOf(Usage, Model);
+    public double? Cost => IsInPlan == true ? 0 : CostOf(Usage, Model);
 
     internal static double? CostOf(TokenUsage usage, string model)
     {
@@ -25,6 +25,12 @@ public sealed record ModelCall(string Model, double? FirstToken = null, double T
             "claude-haiku-5-5" => usage.Prompt > LongPrompt ? (0.5, 2.5, 0.05, 0.625) : (0.1, 0.5, 0.01, 0.125),
             "claude-sonnet-5-5" or "claude-sonnet-5-6" => (2, 10, 0.1, 2.5),
             "claude-opus-5-6" => (4, 20, 0.2, 5),
+            "gpt-6-luna" => (0.1, 0.5, 0.01, 0.1),
+            "gpt-6.1-terra" => (1, 5, 0.05, 1),
+            "gpt-6.2-sol" => (2, 10, 0.1, 2),
+            "gpt-6.3-astra" => (8, 40, 0.4, 8),
+            "gemini-3.5-flash-lite" => (0.3, 2.5, 0.03, 0.3),
+            "gemini-3.6-flash" or "gemini-3.8-flash" => (1.5, 7.5, 0.15, 1.5),
             _ => null,
         };
         return prices is { } price

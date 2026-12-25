@@ -251,9 +251,10 @@ import Synchronization
 
   func checkModel(times: Int = 1, inWideScreens isWide: Bool = false, examples: Bool = false) async {
     if times == 1 { bubble.show("Por último, a IA: \(Sample.all.count) pedidos com telas inventadas.") }
-    let signIn = BrowserSignIn(), brain = ClaudeBrain(credential: signIn.credential, owner: NSFullUserName)
-    _ = await signIn.credential()
-    await ClaudeBrain.warmUp()
+    let choice = Preferences.choice, accounts = Accounts(), brain = accounts.brain(for: choice)
+    print("IA em uso:", choice.name)
+    _ = await accounts.credential(for: choice.provider)
+    await ModelBrain.warmUp(choice.provider)
     var firsts: [Duration] = [], right = 0
     for sample in Array(repeating: examples ? Sample.examples : Sample.all, count: times).joined() {
       let start = ContinuousClock.now

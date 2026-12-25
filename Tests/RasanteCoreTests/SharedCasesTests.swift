@@ -311,7 +311,7 @@ struct OwnDataTests {
 
   private func wholeText(_ said: String, later: [String] = [], answering pending: PendingQuestion? = nil) throws -> String {
     let request = BrainRequest(utterance: said, snapshot: mail, history: [], later: later, pending: pending)
-    return String(decoding: try #require(try ClaudeBrain.urlRequest(for: request, credential: .apiKey("chave"), owner: "Rita Souza").httpBody), as: UTF8.self)
+    return String(decoding: try #require(try ModelBrain.urlRequest(for: request, credential: .apiKey("chave"), owner: "Rita Souza").httpBody), as: UTF8.self)
   }
 
   @Test func theNameGoesWithOtherDataOfTheOwner() throws {

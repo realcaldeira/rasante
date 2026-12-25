@@ -41,7 +41,7 @@ struct WhatIsLeftTests {
   }
 
   private func said(to request: BrainRequest?) throws -> String {
-    let request = try #require(request), data = try #require(try ClaudeBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody)
+    let request = try #require(request), data = try #require(try ModelBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody)
     let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any]), messages = try #require(body["messages"] as? [[String: Any]])
     return try #require((messages.first?["content"] as? [[String: Any]])?.last?["text"] as? String)
   }

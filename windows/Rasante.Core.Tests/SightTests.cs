@@ -177,7 +177,7 @@ public class SightTests
 
     private static (string System, JsonArray Content) Body(params ScreenPhoto[] photos)
     {
-        using var message = ClaudeBrain.UrlRequest(new("clica no azul", Shop, [], photos: photos), new Credential.ApiKey("chave"));
+        using var message = ModelBrain.UrlRequest(new("clica no azul", Shop, [], photos: photos), new Credential.ApiKey("chave"));
         var body = JsonNode.Parse(message.Content!.ReadAsStream())!;
         return ((string)body["system"]![0]!["text"]!, body["messages"]![0]!["content"]!.AsArray());
     }

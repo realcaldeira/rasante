@@ -114,5 +114,40 @@ extension ScreenTests {
       }
       guide.panel.orderOut(nil)
     }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RASANTE_FILME_AJUSTES"] != nil)) func filmsTheSettings() async throws {
+      let folder = try #require(ProcessInfo.processInfo.environment["RASANTE_FILME_AJUSTES"]), model = SettingsModel(), window = SettingsWindow(model: model)
+      (model.microphoneName, model.account) = ("Microfone do Mac", .browser)
+      window.appearance = NSAppearance(named: ProcessInfo.processInfo.environment["RASANTE_ESCURO"] == nil ? .aqua : .darkAqua)
+      window.orderFrontRegardless()
+      try await Task.sleep(for: .milliseconds(400))
+      let view = try #require(window.contentView), start = CACurrentMediaTime()
+      var frames: [(Double, NSBitmapImageRep)] = []
+      let filming = Task {
+        while !Task.isCancelled {
+          let time = CACurrentMediaTime() - start
+          (model.access, model.canPhotograph, model.isMicrophoneDenied, model.microphoneName) = (.allApps, true, false, "Microfone do Mac")
+          model.level.set(model.isOn && time > 2.6 ? 0.45 + 0.4 * sin(time * 5) * sin(time * 1.7) : 0)
+          let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+          view.cacheDisplay(in: view.bounds, to: image)
+          frames.append((time, image))
+          try await Task.sleep(for: .milliseconds(12))
+        }
+      }
+      try await Task.sleep(for: .milliseconds(700))
+      (model.isOn, model.microphone) = (true, .hearing)
+      try await Task.sleep(for: .milliseconds(5000))
+      model.page = .preferences
+      try await Task.sleep(for: .milliseconds(1500))
+      model.page = .phrases
+      try await Task.sleep(for: .milliseconds(1700))
+      (model.isOn, model.microphone, model.page) = (false, nil, .essentials)
+      try await Task.sleep(for: .milliseconds(1800))
+      filming.cancel()
+      for (index, frame) in frames.enumerated() {
+        try frame.1.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: String(format: "q%04d-%05d.png", index, Int(frame.0 * 1000))))
+      }
+      window.orderOut(nil)
+    }
   }
 }

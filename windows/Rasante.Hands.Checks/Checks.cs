@@ -30,7 +30,7 @@ static partial class Checks
             ("estruturas", Do(Structures)), ("reamostrador", Do(Resampling)), ("formato do som", Do(Formats)),
             ("mouse", Do(MouseEvents)), ("cliques e arrasto", Do(Clicks)), ("foto da tela", Do(Pictures)), ("telas", Do(Screens)), ("acompanhar", Do(Following)), ("teclado", Do(KeyEvents)), ("gestos", Do(Gestures)),
             ("regras da árvore", Do(Rules)), ("leitura", Do(Reading)), ("painéis que rolam", Do(Panes)), ("onde rolar", Do(Scrolling)), ("lugar da janela", Do(Placing)), ("cor e forma", Do(Targets)), ("linhas e pedaços", Do(Rows)), ("o mais perto", Do(Nearest)), ("cor de cada item", Do(ItemColors)), ("imagens da janela", Do(Feeding)), ("perseguir", Pursuing), ("elemento lido", Do(Nodes)), ("clique", Do(Pressing)),
-            ("nomes de apps", Do(Aliases)), ("app de trás", Do(Behind)), ("fila com limite", Worker),
+            ("nomes de apps", Do(Aliases)), ("app de trás", Do(Behind)), ("fila com limite", Worker), ("contas", Signing),
         })
         {
             var (p, f) = (passed, failed);
@@ -43,6 +43,31 @@ static partial class Checks
     }
 
     private static Func<Task> Do(Action work) => () => { work(); return Task.CompletedTask; };
+
+    private static async Task Signing()
+    {
+        var places = Providers.All.Select(KeyVault.PlaceOf).ToArray();
+        Equal(3, places.Select(place => place.Target).Distinct().Count(), "cada IA guarda a sua chave num lugar");
+        Equal(("Rasante", "anthropic-api-key"), places[0], "a chave que já estava guardada continua valendo");
+
+        var folder = Path.Combine(Path.GetTempPath(), "rasante-prova-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(folder, "chatgpt.login");
+        static byte[] Turned(byte[] content) => [.. content.Select(one => (byte)(one ^ 0x5a))];
+        var shelf = SealedFile.At(path, Turned, Turned);
+        True(shelf.Read() is null, "sem login não há arquivo");
+        True(shelf.Write("segredo"u8.ToArray()) && shelf.Write("outro segredo"u8.ToArray()), "guarda e troca");
+        Same("outro segredo"u8.ToArray(), shelf.Read() ?? [], "volta como foi guardado");
+        True(!File.ReadAllText(path).Contains("segredo") && Directory.GetFiles(folder).Length == 1, "no disco vai fechado, e não sobra rascunho");
+        True(!SealedFile.At(path, _ => null, Turned).Write([1]) && shelf.Read() is { Length: 13 }, "sem conseguir fechar, não grava aberto");
+
+        using Accounts accounts = new(shelf: SealedFile.At(Path.Combine(folder, "vazio"), Turned, Turned), readKey: provider => provider == Provider.Claude ? null : $"chave do {provider}");
+        Equal<Credential?>(new Credential.ApiKey("chave do Gemini"), await accounts.CredentialFor(Provider.Gemini), "a chave é a da IA escolhida");
+        Equal<Credential?>(new Credential.ApiKey("chave do ChatGPT"), await accounts.CredentialFor(Provider.ChatGPT), "a chave vem antes do login");
+        using Accounts none = new(shelf: SealedFile.At(Path.Combine(folder, "vazio"), Turned, Turned), readKey: _ => null);
+        Equal(null, await none.CredentialFor(Provider.ChatGPT), "sem chave nem login não há acesso");
+        Equal(null, await none.CredentialFor(Provider.Gemini), "o Gemini só entra com chave");
+        Directory.Delete(folder, recursive: true);
+    }
 
     private static unsafe void Structures()
     {
@@ -57,6 +82,7 @@ static partial class Checks
         Equal(8, sizeof(LASTINPUTINFO), "LASTINPUTINFO");
         Equal(72, sizeof(GUITHREADINFO), "GUITHREADINFO");
         Equal(80, sizeof(CREDENTIALW), "CREDENTIALW");
+        Equal(16, sizeof(DATA_BLOB), "DATA_BLOB");
         Equal(40, sizeof(MONITORINFO), "MONITORINFO");
         Equal(40, sizeof(BITMAPINFOHEADER), "BITMAPINFOHEADER");
         Equal(20, sizeof(PropertyKey), "PROPERTYKEY");

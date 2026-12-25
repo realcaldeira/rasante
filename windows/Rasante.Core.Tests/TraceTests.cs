@@ -186,7 +186,7 @@ public class TraceTests
             """data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"{\"do\":\"done\",\"text\":\"\"}\n"}}""",
             """data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":42}}""",
         ];
-        var brain = new ClaudeBrain(() => Task.FromResult<Credential?>(new Credential.ApiKey("chave")), (_, _) => Task.FromResult((200, events.ToAsyncEnumerable())));
+        var brain = new ModelBrain(() => Task.FromResult<Credential?>(new Credential.ApiKey("chave")), (_, _) => Task.FromResult((200, events.ToAsyncEnumerable())));
         var trace = new Trace(MeasureMode.Text);
         await foreach (var _ in Trace.With(trace, () => brain.Plan(new("oi", Store, [])))) { }
         var call = Assert.Single(trace.Finish(new Outcome.Done("")).Calls);

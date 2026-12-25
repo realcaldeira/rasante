@@ -36,15 +36,17 @@ public sealed class SpeechModels(string folder, IReadOnlyList<SpeechModels.Part>
 
     private readonly IReadOnlyList<Part> parts = parts ?? Published;
 
+    private Part[] Needed => [.. parts.Where(part => !IsEnglish || !part.Name.StartsWith(Small + "/", StringComparison.Ordinal))];
+
     /// <summary>Tudo, em megabytes, para dizer à pessoa antes de baixar.</summary>
-    public int Megabytes => (int)(parts.Sum(part => part.Size) / 1_000_000);
+    public int Megabytes => (int)(Needed.Sum(part => part.Size) / 1_000_000);
 
     private static Part In(string model, string address, string file, long size, string hash) => new($"{model}/{file}", address + file, size, hash);
 
     public string Folder => folder;
 
     /// <summary>Só vai para o nome final o que já foi conferido, então basta olhar se está lá.</summary>
-    public bool AreReady => parts.All(part => Final(part) is { Exists: true } file && file.Length == part.Size);
+    public bool AreReady => Needed.All(part => Final(part) is { Exists: true } file && file.Length == part.Size);
 
     private FileInfo Final(Part part) => new(Path.Combine(folder, part.Name));
 
@@ -53,7 +55,8 @@ public sealed class SpeechModels(string folder, IReadOnlyList<SpeechModels.Part>
     /// <exception cref="InvalidDataException">O que veio não é o arquivo certo.</exception>
     public async Task DownloadAsync(HttpClient http, IProgress<double>? progress = null, CancellationToken cancel = default)
     {
-        double total = parts.Sum(part => part.Size);
+        var needed = Needed;
+        double total = needed.Sum(part => part.Size);
         long before = 0;
         var told = -1;
         void Tell(long got)
@@ -64,7 +67,7 @@ public sealed class SpeechModels(string folder, IReadOnlyList<SpeechModels.Part>
             told = percent;
             progress?.Report(got / total);
         }
-        foreach (var part in parts)
+        foreach (var part in needed)
         {
             if (Final(part) is not { Exists: true } file || file.Length != part.Size)
                 await DownloadAsync(part, http, got => Tell(before + got), cancel).ConfigureAwait(false);
@@ -104,14 +107,14 @@ public sealed class SpeechModels(string folder, IReadOnlyList<SpeechModels.Part>
                         progress(target.Length);
                     }
                 }
-                catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { throw new HttpRequestException("A internet parou no meio."); }
+                catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { throw new HttpRequestException(Tr("A internet parou no meio.", "The internet stopped halfway.")); }
                 // Caiu antes do fim: o pedaço que veio serve de começo para a próxima tentativa.
-                if (target.Length < part.Size) throw new HttpRequestException("A internet caiu no meio.");
+                if (target.Length < part.Size) throw new HttpRequestException(Tr("A internet caiu no meio.", "The internet dropped halfway."));
             }
             target.Seek(0, SeekOrigin.Begin);
             var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(target, cancel).ConfigureAwait(false));
             // Um pedaço errado não pode servir de começo para a próxima tentativa.
-            if (hash != part.Hash) { target.SetLength(0); throw new InvalidDataException($"O arquivo {part.Name} veio com defeito."); }
+            if (hash != part.Hash) { target.SetLength(0); throw new InvalidDataException(Tr($"O arquivo {part.Name} veio com defeito.", $"The file {part.Name} arrived damaged.")); }
         }
         File.Move(unfinished, file.FullName, overwrite: true);
     }
@@ -120,6 +123,6 @@ public sealed class SpeechModels(string folder, IReadOnlyList<SpeechModels.Part>
     private static async Task<HttpResponseMessage> Answer(HttpClient http, HttpRequestMessage request, CancellationToken cancel)
     {
         try { return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false); }
-        catch (OperationCanceledException error) when (!cancel.IsCancellationRequested) { throw new HttpRequestException("O servidor não respondeu.", error); }
+        catch (OperationCanceledException error) when (!cancel.IsCancellationRequested) { throw new HttpRequestException(Tr("O servidor não respondeu.", "The server didn't answer."), error); }
     }
 }

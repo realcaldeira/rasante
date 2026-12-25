@@ -2,8 +2,8 @@ struct Naming: Equatable, Sendable {
   let names: [[String]]
   let order: [String]
 
-  private static let skipped: Set = ["o", "a", "os", "as", "um", "uma", "ele", "ela", "eles", "elas", "isso", "isto", "esse", "essa", "este", "esta"]
-  private static let saidAlone: Set = ["salvar", "voltar", "continuar", "avancar", "confirmar", "enviar", "fechar"]
+  private static let skipped = Worded(["o", "a", "os", "as", "um", "uma", "ele", "ela", "eles", "elas", "isso", "isto", "esse", "essa", "este", "esta"], english: ["the", "a", "an", "it", "this", "that", "these", "those", "them"])
+  private static let saidAlone = Worded(["salvar", "voltar", "continuar", "avancar", "confirmar", "enviar", "fechar"], english: ["save", "back", "continue", "next", "confirm", "send", "close", "submit"])
 
   init(names: [String], order: String) {
     self.names = names.map(words)
@@ -18,6 +18,7 @@ struct Naming: Equatable, Sendable {
   }
 
   private func isOrder(for label: [String]) -> Bool {
+    if Language.isEnglish { return label.first.map { order == label && (Self.saidAlone.contains($0) || order.count > 1 && BrainRequest.isAnOrder($0)) } ?? false }
     guard let said = order.first, let verb = label.first, verb.count > 3, ["ar", "er", "ir"].contains(verb.suffix(2)), order.count > 1 || Self.saidAlone.contains(verb) else { return false }
     let plain = said.hasSuffix("que") ? said.dropLast(3) + "ce" : said.hasSuffix("gue") ? said.dropLast(3) + "ge" : said[...]
     let isSameVerb = [said[...], plain].contains { $0 == verb || $0.dropLast() == verb.dropLast(2) && $0.last.map("aei".contains) ?? false }

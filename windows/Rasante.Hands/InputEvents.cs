@@ -104,7 +104,7 @@ internal static class InputEvents
 
     private static void Send(ReadOnlySpan<INPUT> events)
     {
-        if (!TrySend(events)) throw new HandsException("O Windows não deixou usar o teclado e o mouse agora.");
+        if (!TrySend(events)) throw new HandsException(Tr("O Windows não deixou usar o teclado e o mouse agora.", "Windows didn't let me use the keyboard and mouse just now."));
     }
 
     private static unsafe bool TrySend(ReadOnlySpan<INPUT> events)

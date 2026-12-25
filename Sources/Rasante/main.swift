@@ -120,7 +120,7 @@ func runCommandLine(_ arguments: [String]) async throws {
       print(phrase, "→", steps.isEmpty ? "vai para o modelo" : steps)
     }
   case "--do" where arguments.count > 1:
-    let brain = ClaudeBrain(credential: BrowserSignIn().credential)
+    let brain = Accounts().brain(for: Preferences.choice)
     let engine = Engine(parser: ReflexParser(installedApps: apps.names), hands: hands, brain: brain, companion: DeclineAll())
     let start = ContinuousClock.now
     print(await engine.run(Heard(arguments[1])), "·", (ContinuousClock.now - start).formatted(.units(allowed: [.milliseconds])))
@@ -177,7 +177,7 @@ if arguments.isEmpty || arguments[0] == "--background" {
       exit(0)
     }
     await LongTasks.run(task.map { list[$0...].prefix(1) } ?? list[...], times: numbers.first ?? 1, isVerbose: arguments.contains("--passos"),
-                        seesScreen: !arguments.contains("--sem-visao"), isCrowded: arguments.contains("--wide"))
+                        seesScreen: !arguments.contains("--sem-visao"), isCrowded: arguments.contains("--wide"), films: Film.folder(in: arguments))
     exit(0)
   }
 } else if arguments[0] == "--judge" {
@@ -192,7 +192,9 @@ if arguments.isEmpty || arguments[0] == "--background" {
     if options.contains("--hard") { judge.longTasks += OfficeTask.hard }
     if options.contains("--new") { judge.longTasks += OfficeTask.blind }
     judge.reacts = options.contains("--reaction")
-    await judge.run(tools, mode: options.contains("--text") ? .text : .voice, extended: options.contains("--benchmark") || round != nil, round: round)
+    judge.films = Film.folder(in: arguments)
+    judge.isAutomatic = options.contains("--auto")
+    await judge.run(tools, mode: judge.isAutomatic || options.contains("--text") ? .text : .voice, extended: options.contains("--benchmark") || round != nil, round: round)
     exit(0)
   }
 } else {

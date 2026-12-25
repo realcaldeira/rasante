@@ -35,7 +35,7 @@ import RasanteMac
     listener.onVoice = { [weak self] in
       self?.conversation.voiceBegan()
       self?.readLabels()
-      Task { await ClaudeBrain.warmUp() }
+      Task { await ModelBrain.warmUp(Preferences.choice.provider) }
     }
     listener.onPreview = { [conversation] in conversation.preview($0) }
     listener.onPause = { [conversation] in conversation.mayHaveEnded($0) }

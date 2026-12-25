@@ -1,12 +1,14 @@
 extension BrainRequest {
   enum OwnData { case name, other }
 
-  private static let owned: Set = ["meu", "minha", "meus", "minhas"]
-  private static let names: Set = ["nome", "sobrenome"]
-  private static let others: Set = ["email", "mail", "telefone", "celular", "whatsapp", "endereco", "cpf", "cnpj", "rg", "cep", "nascimento", "aniversario", "idade"]
-  private static let writing: Set = [
+  private static let owned = Worded(["meu", "minha", "meus", "minhas"], english: ["my"])
+  private static let names = Worded(["nome", "sobrenome"], english: ["name", "surname"])
+  private static let others = Worded(["email", "mail", "telefone", "celular", "whatsapp", "endereco", "cpf", "cnpj", "rg", "cep", "nascimento", "aniversario", "idade"], english: [
+    "email", "mail", "phone", "telephone", "cell", "cellphone", "mobile", "whatsapp", "address", "zip", "passport", "birthday", "birthdate", "birth", "age", "ssn",
+  ])
+  private static let writing = Worded([
     "assina", "assine", "bota", "bote", "coloca", "coloque", "completa", "complete", "digita", "digite", "escreve", "escreva", "informa", "informe", "insere", "insira", "poe", "ponha", "preenche", "preencha", "usa", "use",
-  ]
+  ], english: ["put", "enter", "write", "type", "fill", "complete", "sign", "insert", "add", "use", "set"])
   private static let reach = 3
 
   var ownData: OwnData? {

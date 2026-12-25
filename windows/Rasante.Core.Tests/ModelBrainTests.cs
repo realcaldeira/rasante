@@ -4,28 +4,28 @@ using System.Text.Json.Nodes;
 
 namespace Rasante.Core.Tests;
 
-public class ClaudeBrainTests
+public class ModelBrainTests
 {
     private static readonly Snapshot Mail = new("outlook", "Outlook", elements: [new(1, "button", "Salvar")]);
     private static readonly BrainRequest Request = new("grava o rascunho", Mail, ["abrir Outlook"]);
 
-    private static ClaudeBrain Brain(string[] lines, int status = 200, string? key = "chave") =>
+    private static ModelBrain Brain(string[] lines, int status = 200, string? key = "chave") =>
         new(() => Task.FromResult<Credential?>(key is null ? null : new Credential.ApiKey(key)), (_, _) => Task.FromResult((status, lines.ToAsyncEnumerable())));
 
-    private static async Task<List<PlanLine>> Collect(ClaudeBrain brain)
+    private static async Task<List<PlanLine>> Collect(ModelBrain brain)
     {
         var lines = new List<PlanLine>();
         await foreach (var line in brain.Plan(Request)) lines.Add(line);
         return lines;
     }
 
-    private static async Task<BrainError> Failure(ClaudeBrain brain) => (await Assert.ThrowsAsync<BrainException>(() => Collect(brain))).Error;
+    private static async Task<BrainError> Failure(ModelBrain brain) => (await Assert.ThrowsAsync<BrainException>(() => Collect(brain))).Error;
 
     private static string Piece(string text) => "data: " + JsonSerializer.Serialize(new { type = "content_block_delta", delta = new { type = "text_delta", text } });
 
     private static JsonNode Body(BrainRequest request)
     {
-        using var message = ClaudeBrain.UrlRequest(request, new Credential.ApiKey("chave"));
+        using var message = ModelBrain.UrlRequest(request, new Credential.ApiKey("chave"));
         return JsonNode.Parse(message.Content!.ReadAsStream())!;
     }
 
@@ -72,7 +72,7 @@ public class ClaudeBrainTests
     [Fact] public async Task SaysWhenTheSignInIsRejected()
     {
         var rejections = 0;
-        var refused = new ClaudeBrain(() => Task.FromResult<Credential?>(new Credential.Token("velho")), (_, _) => Task.FromResult((401, AsyncEnumerable.Empty<string>())),
+        var refused = new ModelBrain(() => Task.FromResult<Credential?>(new Credential.Token("velho")), (_, _) => Task.FromResult((401, AsyncEnumerable.Empty<string>())),
             () => { rejections++; return Task.CompletedTask; }, renewal: TimeSpan.FromMilliseconds(1));
         Assert.Equal(new BrainError.Unauthorized(), await Failure(refused));
         Assert.True(rejections >= 1);
@@ -115,18 +115,18 @@ public class ClaudeBrainTests
     {
         Service service = new(401, 200);
         int asked = 0, forgotten = 0;
-        ClaudeBrain brain = new(() => Task.FromResult<Credential?>(new Credential.Token(++asked <= timesOld ? "velho" : "novo")), service.Answer, () => { forgotten++; return Task.CompletedTask; }, renewal: TimeSpan.FromMilliseconds(1));
+        ModelBrain brain = new(() => Task.FromResult<Credential?>(new Credential.Token(++asked <= timesOld ? "velho" : "novo")), service.Answer, () => { forgotten++; return Task.CompletedTask; }, renewal: TimeSpan.FromMilliseconds(1));
         if (isAccepted) Assert.Equal([Done("Salvo.")], await Collect(brain));
         else Assert.Equal(new BrainError.Unauthorized(), await Failure(brain));
         Assert.Equal(["Bearer velho", .. isAccepted ? ["Bearer novo"] : (string[])[]], service.Tokens);
-        Assert.Equal(Math.Min(timesOld, ClaudeBrain.MostWaits + 1), forgotten);
+        Assert.Equal(Math.Min(timesOld, ModelBrain.MostWaits + 1), forgotten);
     }
 
     [Fact] public async Task ARefusedKeyIsNotWaitedFor()
     {
         Service service = new(401);
         var asked = 0;
-        ClaudeBrain brain = new(() => { asked++; return Task.FromResult<Credential?>(new Credential.ApiKey("velha")); }, service.Answer, renewal: TimeSpan.FromSeconds(30));
+        ModelBrain brain = new(() => { asked++; return Task.FromResult<Credential?>(new Credential.ApiKey("velha")); }, service.Answer, renewal: TimeSpan.FromSeconds(30));
         Assert.Equal(new BrainError.Unauthorized(), await Failure(brain));
         Assert.Equal(2, asked);
     }
@@ -163,10 +163,10 @@ public class ClaudeBrainTests
 
     [Fact] public void ABrowserSignInGoesAsBearerAndAKeyAsKey()
     {
-        using var signedIn = ClaudeBrain.UrlRequest(Request, new Credential.Token("t"));
+        using var signedIn = ModelBrain.UrlRequest(Request, new Credential.Token("t"));
         Assert.Equal("Bearer t", signedIn.Headers.Authorization?.ToString());
         Assert.False(signedIn.Headers.Contains("x-api-key"));
-        using var withKey = ClaudeBrain.UrlRequest(Request, new Credential.ApiKey("k"));
+        using var withKey = ModelBrain.UrlRequest(Request, new Credential.ApiKey("k"));
         Assert.Equal(["k"], withKey.Headers.GetValues("x-api-key"));
         Assert.Null(withKey.Headers.Authorization);
         Assert.Equal(["2026-10-21"], withKey.Headers.GetValues("anthropic-version"));
@@ -239,7 +239,7 @@ public class ClaudeBrainTests
     [Fact] public async Task AModelThatIsGoneGivesItsPlaceToTheNext()
     {
         List<string?> asked = [];
-        ClaudeBrain brain = new(() => Task.FromResult<Credential?>(new Credential.ApiKey("chave")), async (request, cancel) =>
+        ModelBrain brain = new(() => Task.FromResult<Credential?>(new Credential.ApiKey("chave")), async (request, cancel) =>
         {
             var model = (string?)JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancel))!["model"];
             asked.Add(model);
@@ -250,19 +250,19 @@ public class ClaudeBrainTests
         Assert.Equal([Look], await brain.Plan(smooth).ToListAsync());
         Assert.Equal(["claude-sonnet-5-5", "claude-sonnet-5-6"], asked);
         Assert.False(smooth.IsInDoubt);
-        Assert.Equal(new BrainError.Http(404), await Failure(brain));
+        Assert.Equal(new BrainError.Unavailable(), await Failure(brain));
     }
 
     /// <summary>Se um dos dois maiores recusar por engano, a própria API repete o pedido em outro.</summary>
     [Fact] public void TheBiggerModelsHaveAFallback()
     {
         Assert.False(Body(Request).AsObject().ContainsKey("fallbacks"));
-        using var quick = ClaudeBrain.UrlRequest(Request, new Credential.ApiKey("k"));
+        using var quick = ModelBrain.UrlRequest(Request, new Credential.ApiKey("k"));
         Assert.False(quick.Headers.Contains("anthropic-beta"));
         foreach (var request in new[] { Stuck, InATask(screens: 2) })
         {
             Assert.Equal("default", (string?)Body(request)["fallbacks"]);
-            using var message = ClaudeBrain.UrlRequest(request, new Credential.ApiKey("k"));
+            using var message = ModelBrain.UrlRequest(request, new Credential.ApiKey("k"));
             Assert.Equal(["server-side-fallback-2026-07-01"], message.Headers.GetValues("anthropic-beta"));
         }
     }
@@ -298,7 +298,7 @@ public class ClaudeBrainTests
 
     [Fact] public void AccentsGoAsTheyAre()
     {
-        using var message = ClaudeBrain.UrlRequest(new("põe três “itens”", Mail, []), new Credential.ApiKey("k"));
+        using var message = ModelBrain.UrlRequest(new("põe três “itens”", Mail, []), new Credential.ApiKey("k"));
         Assert.Contains("põe três “itens”", new StreamReader(message.Content!.ReadAsStream()).ReadToEnd());
     }
 
@@ -328,7 +328,7 @@ public class ClaudeBrainTests
 
     private static string WholeText(BrainRequest request, string owner = "", DateTime? now = null)
     {
-        using var message = ClaudeBrain.UrlRequest(request, new Credential.ApiKey("chave"), owner, now: now);
+        using var message = ModelBrain.UrlRequest(request, new Credential.ApiKey("chave"), owner, now: now);
         return new StreamReader(message.Content!.ReadAsStream()).ReadToEnd();
     }
 
@@ -546,7 +546,7 @@ public class ClaudeBrainTests
     [Fact] public async Task TheNameComesFromTheAccountAtTheTimeOfTheRequest()
     {
         var sent = "";
-        ClaudeBrain brain = new(() => Task.FromResult<Credential?>(new Credential.ApiKey("chave")), async (request, cancel) =>
+        ModelBrain brain = new(() => Task.FromResult<Credential?>(new Credential.ApiKey("chave")), async (request, cancel) =>
         {
             sent = await request.Content!.ReadAsStringAsync(cancel);
             return (200, AsyncEnumerable.Empty<string>());
@@ -569,22 +569,22 @@ public class ClaudeBrainTests
     /// <summary>O texto foi medido no Mac. Aqui só mudam o computador e os atalhos.</summary>
     [Fact] public void TheInstructionsSpeakOfWindows()
     {
-        Assert.StartsWith("You operate the user's Windows PC by yourself, until what was asked is finished, over as many screens as it takes. You get the front window", ClaudeBrain.Instructions);
-        Assert.Contains("not something to do on this PC, answer only with ignore.", ClaudeBrain.Instructions);
-        Assert.Contains("""{"do":"key","key":"ctrl+s"} presses a shortcut""", ClaudeBrain.Instructions);
-        Assert.Contains("click the field, press ctrl+end, then type", ClaudeBrain.Instructions);
-        Assert.Contains("One line is enough. A number that is only text on the screen changes this way, never with fill\n", ClaudeBrain.Instructions);
-        Assert.Contains("only about what they named, and touch nothing. To say how many there are, count only the items that are what they named.\n", ClaudeBrain.Instructions);
-        Assert.All((string[])[ClaudeBrain.Instructions, ClaudeBrain.ShowInstructions, ClaudeBrain.WatchInstructions], text =>
+        Assert.StartsWith("You operate the user's Windows PC by yourself, until what was asked is finished, over as many screens as it takes. You get the front window", ModelBrain.Instructions);
+        Assert.Contains("not something to do on this PC, answer only with ignore.", ModelBrain.Instructions);
+        Assert.Contains("""{"do":"key","key":"ctrl+s"} presses a shortcut""", ModelBrain.Instructions);
+        Assert.Contains("click the field, press ctrl+end, then type", ModelBrain.Instructions);
+        Assert.Contains("One line is enough. A number that is only text on the screen changes this way, never with fill\n", ModelBrain.Instructions);
+        Assert.Contains("only about what they named, and touch nothing. To say how many there are, count only the items that are what they named.\n", ModelBrain.Instructions);
+        Assert.All((string[])[ModelBrain.Instructions, ModelBrain.ShowInstructions, ModelBrain.WatchInstructions], text =>
         {
             Assert.DoesNotContain("Mac", text);
             Assert.DoesNotContain("cmd", text);
             Assert.DoesNotContain("\r", text);
         });
-        Assert.Contains("open where it is.\n\nYou can also see the screens:\n{\"do\":\"see\"} ends this answer", ClaudeBrain.Instructions);
+        Assert.Contains("open where it is.\n\nYou can also see the screens:\n{\"do\":\"see\"} ends this answer", ModelBrain.Instructions);
         // No Windows, o cursor e a legenda do próprio app saem na foto.
-        Assert.Contains("They belong to this app: do not click or mention them.", ClaudeBrain.Instructions);
-        Assert.Contains("what you marked or drew is in the pictures too", ClaudeBrain.ShowInstructions);
+        Assert.Contains("They belong to this app: do not click or mention them.", ModelBrain.Instructions);
+        Assert.Contains("what you marked or drew is in the pictures too", ModelBrain.ShowInstructions);
     }
 
     // Rede, com um servidor de mentira dentro do próprio teste.
@@ -595,7 +595,7 @@ public class ClaudeBrainTests
     }
 
     private static Task<(int Status, IAsyncEnumerable<string> Lines)> Sending(Func<CancellationToken, Task<HttpResponseMessage>> answer, TimeSpan? silence = null, CancellationToken cancel = default) =>
-        ClaudeBrain.Send(new HttpClient(new FakeServer(answer)), silence ?? Seconds(30), new(HttpMethod.Post, "https://exemplo.invalid/"), cancel);
+        ModelBrain.Send(new HttpClient(new FakeServer(answer)), silence ?? Seconds(30), new(HttpMethod.Post, "https://exemplo.invalid/"), cancel);
 
     /// <summary>O Windows procura o proxy da rede na thread de quem pede, e isso pode levar segundos. Ela é a da tela.</summary>
     [Fact] public async Task ASlowNetworkDoesNotHoldWhoAsks()
@@ -625,11 +625,11 @@ public class ClaudeBrainTests
         Assert.False(await reading.MoveNextAsync());
     }
 
-    [Fact] public async Task AnErrorStatusComesWithoutLines()
+    [Fact] public async Task AnErrorStatusComesWithWhatTheServiceSaid()
     {
-        var (status, lines) = await Sending(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("x") }));
+        var (status, lines) = await Sending(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("x\ny") }));
         Assert.Equal(401, status);
-        Assert.Empty(await lines.ToListAsync());
+        Assert.Equal(["x", "y"], await lines.ToListAsync());
     }
 
     [Fact] public async Task NoInternetIsSaidInPlainWords()

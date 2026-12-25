@@ -42,7 +42,7 @@ public enum PlanLine: Equatable, Sendable {
 public struct InvalidPlanLine: LocalizedError, Equatable {
   public let line: String
 
-  public var errorDescription: String? { "O modelo respondeu fora do formato combinado." }
+  public var errorDescription: String? { tr("O modelo respondeu fora do formato combinado.", "The model's reply wasn't in the agreed format.") }
 }
 
 /// Lê o plano enquanto ele chega e devolve cada linha assim que ela se completa.

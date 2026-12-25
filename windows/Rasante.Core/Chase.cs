@@ -13,7 +13,7 @@ public sealed record Chase(ChaseTarget Target, int? Times, TimeSpan Limit);
 
 public enum ChaseSignal { Go, Hold, Stop }
 
-public sealed class ChaseStoppedException(string name) : Exception($"Parei: ali está “{name}”, e isso eu só faço com a sua confirmação.");
+public sealed class ChaseStoppedException(string name) : Exception(Tr($"Parei: ali está “{name}”, e isso eu só faço com a sua confirmação.", $"I stopped: that's “{name}”, and I only do that with your confirmation."));
 
 public enum ShapeForm { Circle, Square }
 
@@ -21,7 +21,7 @@ public enum ShapeColor { Red, Green, Blue }
 
 public sealed record ShapeName(ShapeForm Form, ShapeColor Color, int Side)
 {
-    private static readonly HashSet<string> Circles = ["circulo", "circulos", "bola", "bolas", "bolinha", "bolinhas", "circle", "circles"];
+    private static readonly HashSet<string> Circles = ["circulo", "circulos", "bola", "bolas", "bolinha", "bolinhas", "circle", "circles", "ball", "balls", "dot", "dots"];
     private static readonly HashSet<string> Squares = ["quadrado", "quadrados", "quadradinho", "quadradinhos", "square", "squares"];
     private static readonly (ShapeColor Color, HashSet<string> Names)[] Colors =
     [
@@ -33,7 +33,7 @@ public sealed record ShapeName(ShapeForm Form, ShapeColor Color, int Side)
         var said = Words(text);
         bool isCircle = Circles.Overlaps(said), isSquare = Squares.Overlaps(said);
         if (isCircle == isSquare || Colors.Where(color => color.Names.Overlaps(said)).ToArray() is not [var named]) return null;
-        return new(isCircle ? ShapeForm.Circle : ShapeForm.Square, named.Color, said.Contains("esquerda") ? -1 : said.Contains("direita") ? 1 : 0);
+        return new(isCircle ? ShapeForm.Circle : ShapeForm.Square, named.Color, said.Contains(ByLanguage("esquerda", "left")) ? -1 : said.Contains(ByLanguage("direita", "right")) ? 1 : 0);
     }
 }
 
@@ -62,6 +62,7 @@ public sealed partial class ReflexParser
 
     private Chase? Chase(string text)
     {
+        if (IsEnglish) return EnglishChase(text);
         var said = string.Join(' ', Words(text));
         if (Coming.Match(said) is { Success: true } coming) return Once(coming.Groups[1].Value);
         if (Clicking.Match(said) is not { Success: true } match) return null;
@@ -85,7 +86,7 @@ public sealed partial class ReflexParser
 
     private Chase? Once(string name)
     {
-        var order = $"clica em {name}";
+        var order = ByLanguage("clica em ", "click ") + name;
         if (Parse(order) is not Step.Click(var label) || Words(label).Length is 0 or > LongestChasedName || !IsOneOrder(order)) return null;
         return ShapeName.Of(label) is null
             ? new(new ChaseTarget.Named(label), 1, TimeSpan.FromSeconds(MostChaseSeconds))
@@ -109,7 +110,7 @@ public sealed partial class Engine
         if (!await hands.CanSee()) return null;
         var app = await hands.FrontmostAppId();
         if (policy.Blocks(app)) return new Outcome.Blocked();
-        await companion.Tell($"Clicando em “{name}” quando aparece");
+        await companion.Tell(Tr($"Clicando em “{name}” quando aparece", $"Clicking “{name}” when it appears"));
         bool MayClick(string label) => policy.VerdictFor(new Step.Click(label == "" ? name : label), app) == Verdict.Allow;
         ChaseSignal Signal() => !followUps.IsEmpty ? ChaseSignal.Stop : followUps.IsPaused ? ChaseSignal.Hold : ChaseSignal.Go;
         int? count;
@@ -123,9 +124,9 @@ public sealed partial class Engine
         }
         return clicks switch
         {
-            0 => new Outcome.Done($"Não vi nenhum “{name}” aparecer."),
-            1 => new Outcome.Done("Cliquei uma vez."),
-            _ => new Outcome.Done($"Cliquei {clicks} vezes."),
+            0 => new Outcome.Done(Tr($"Não vi nenhum “{name}” aparecer.", $"I didn't see any “{name}” appear.")),
+            1 => new Outcome.Done(Tr("Cliquei uma vez.", "I clicked once.")),
+            _ => new Outcome.Done(Tr($"Cliquei {clicks} vezes.", $"I clicked {clicks} times.")),
         };
     }
 
@@ -133,7 +134,7 @@ public sealed partial class Engine
     {
         var app = await hands.FrontmostAppId();
         if (policy.Blocks(app)) return new Outcome.Blocked();
-        await companion.Tell($"Esperando “{name}” aparecer");
+        await companion.Tell(Tr($"Esperando “{name}” aparecer", $"Waiting for “{name}” to appear"));
         var start = Clock.Now;
         var isLate = false;
         var appName = "";
@@ -151,13 +152,14 @@ public sealed partial class Engine
                     switch (await Attempt(new Step.ClickRef(item.Ref), screen, new(screen.AppId, screen.AppName), cancel))
                     {
                         case Attempted.Performed or Attempted.Different:
-                            return new Outcome.Done($"Cliquei em “{Snapshot.ShortName(item.Label)}”{(isLate ? " assim que apareceu" : "")}.");
+                            return new Outcome.Done(Tr($"Cliquei em “{Snapshot.ShortName(item.Label)}”{(isLate ? " assim que apareceu" : "")}.", $"I clicked “{Snapshot.ShortName(item.Label)}”{(isLate ? " as soon as it appeared" : "")}."));
                         case Attempted.Ended(var outcome): return outcome;
                     }
             }
             isLate = true;
             await Task.Delay(Clock.Now - start < QuickTime ? QuickLook : CalmLook, cancel);
         }
-        return new Outcome.Failed($"“{name}” não apareceu em {(int)limit.TotalMinutes} minutos{(appName == "" ? "" : $" no app {appName}")}.");
+        var minutes = (int)limit.TotalMinutes;
+        return new Outcome.Failed(Tr($"“{name}” não apareceu em {minutes} minutos{(appName == "" ? "" : $" no app {appName}")}.", $"“{name}” didn't appear in {minutes} minutes{(appName == "" ? "" : $" in {appName}")}."));
     }
 }

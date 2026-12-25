@@ -491,7 +491,7 @@ public class MarksTests
     {
         BrainRequest request = new("o que é isso", Shop, [], photos: [Whole, DrawingHands.View(isCloseUp: true, frame: new(0, 0, 50, 50))], frames: [new(Whole, 2.4)],
             pointer: new(new(200, 100), 2), drawn: [Sketch.Of(SketchShape.Arrow, [new(20, 20), new(200, 100)], Ink.Blue, "Aqui")!]);
-        using var message = ClaudeBrain.UrlRequest(request, new Credential.ApiKey("chave"));
+        using var message = ModelBrain.UrlRequest(request, new Credential.ApiKey("chave"));
         var content = JsonNode.Parse(message.Content!.ReadAsStream())!["messages"]![0]!["content"]!.AsArray();
         string[] texts = [.. content.Select(part => (string?)part!["text"]).OfType<string>()];
         Assert.Equal(3, content.Count(part => (string)part!["type"]! == "image"));
@@ -504,7 +504,7 @@ public class MarksTests
     [Fact] public async Task SaysWhereTheMouseIsInTheCloseUp()
     {
         BrainRequest request = new("que cor é essa", Shop, [], photos: [Whole, await new DrawingHands([Shop]).LookAround(new(0, 0))], pointer: new(new(200, 100)));
-        using var message = ClaudeBrain.UrlRequest(request, new Credential.ApiKey("chave"));
+        using var message = ModelBrain.UrlRequest(request, new Credential.ApiKey("chave"));
         var body = await message.Content!.ReadAsStringAsync();
         Assert.Contains("at [100,50] of screen 1, inside the magenta ring drawn on screen 2", body);
         Assert.Contains("Screen 2, a close-up of a part of the other,", body);
@@ -517,7 +517,7 @@ public class MarksTests
         Assert.Equal([Ignore], parser.Feed("""{"do":"check","seen":"Preparando…","happened":false,"text":"Ainda não."}""" + "\n"));
         Assert.Equal([Done("Ficou pronto.")], parser.Feed("""{"do":"check","seen":"PRONTO","happened":true,"text":"Ficou pronto."}""" + "\n"));
         Assert.Throws<InvalidPlanLineException>(() => parser.Feed("""{"do":"check","seen":"PRONTO"}""" + "\n"));
-        using var message = ClaudeBrain.UrlRequest(new("o download terminar", new("", ""), [], photos: [Whole], watching: new("o download terminar")), new Credential.ApiKey("chave"));
+        using var message = ModelBrain.UrlRequest(new("o download terminar", new("", ""), [], photos: [Whole], watching: new("o download terminar")), new Credential.ApiKey("chave"));
         var body = JsonNode.Parse(message.Content!.ReadAsStream())!;
         var system = Assert.Single(body["system"]!.AsArray())!;
         Assert.Contains("happened", (string)system["text"]!);
@@ -546,10 +546,10 @@ public class MarksTests
     {
         static bool Explains(BrainRequest request)
         {
-            using var message = ClaudeBrain.UrlRequest(request, new Credential.ApiKey("chave"));
+            using var message = ModelBrain.UrlRequest(request, new Credential.ApiKey("chave"));
             var system = JsonNode.Parse(message.Content!.ReadAsStream())!["system"]!.AsArray();
             Assert.All(system.Take(1), Kept);
-            Assert.StartsWith(ClaudeBrain.Instructions, (string)system[0]!["text"]!);
+            Assert.StartsWith(ModelBrain.Instructions, (string)system[0]!["text"]!);
             var shown = system.Where(part => ((string)part!["text"]!).Contains("draws over the screen")).ToArray();
             Assert.All(shown, Kept);
             return shown.Length > 0;

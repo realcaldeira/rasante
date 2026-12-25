@@ -6,7 +6,7 @@ import RasanteCore
 /// Quem guarda o acesso é ele: o Rasante não vê senha nenhuma.
 public enum LoginProgram {
   public struct Damaged: LocalizedError {
-    public var errorDescription: String? { "O programa de login veio com defeito." }
+    public var errorDescription: String? { tr("O programa de login veio com defeito.", "The sign-in program arrived damaged.") }
   }
 
   private static let release = "https://github.com/anthropics/anthropic-cli/releases/download/v2.24.0/ant_2.24.0_macos_"

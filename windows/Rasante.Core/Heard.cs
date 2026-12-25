@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace Rasante.Core;
 
 /// <summary>O que um reconhecedor ouviu, e a certeza que ele declara, de 0 a 1.</summary>
-public sealed record Reading(string Text, double Confidence = 1)
+public sealed partial record Reading(string Text, double Confidence = 1)
 {
     internal int Length => Words(Text).Length;
     internal int Span => new Numerals(Text).Span;
@@ -26,27 +26,28 @@ public sealed record Reading(string Text, double Confidence = 1)
 
     private static readonly char[] Marks = [',', '.', ';', '?', '!'];
 
-    internal bool HasNo => Words(Text).Contains("nao");
+    internal bool HasNo => IsEnglish ? HasEnglishNo : Words(Text).Contains("nao");
 
     /// <summary>"Campo nome" às vezes vira "campo não me", e esse "não" que ninguém disse seguraria o pedido inteiro.</summary>
-    internal Reading WithFieldName => this with { Text = MisheardFieldName.Replace(Text, "$1 nome") };
+    internal Reading WithFieldName => IsEnglish ? this : this with { Text = MisheardFieldName.Replace(Text, "$1 nome") };
 
     private static readonly Regex MisheardFieldName = new(@"(campo) n(?:ã|a\u0303?)o me\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>"Quantos clientes" onde o ouvido entendeu "quando os clientes". null se a frase não começa assim.</summary>
-    internal string? AsCount => MisheardCount.Match(Text) is { Success: true } match
+    internal string? AsCount => !IsEnglish && MisheardCount.Match(Text) is { Success: true } match
         ? $"{match.Groups[1].Value}t{match.Groups[2].Value}{Text[match.Length..]}" : null;
 
     private static readonly Regex MisheardCount = new(@"^(quan)[td]o ([oa]s)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>"Desenha uma seta" chega como "dizem é uma seta" ou "dizer uma seta". Só com algo que se desenha logo depois.
     /// E "preenche o nome com Ana", como "preenchi o nome com Ana".</summary>
-    internal Reading WithOrder => MisheardFilling.IsMatch(Text) ? this with { Text = "Preenche" + Text["Preenchi".Length..] }
+    internal Reading WithOrder => IsEnglish ? this : MisheardFilling.IsMatch(Text) ? this with { Text = "Preenche" + Text["Preenchi".Length..] }
         : MisheardDrawing.Match(Text) is { Success: true } match
         ? this with { Text = $"Desenha {match.Groups[1].Value.ToLowerInvariant()} {Text[match.Length..]}" } : this;
 
     internal Reading WithoutEcho(Reading other)
     {
+        if (IsEnglish) return this;
         string[] spoken = SplitAtSpaces(Text), said = [.. spoken.Select(ReflexParser.PlainWord)], others = [.. SplitAtSpaces(other.Text).Select(ReflexParser.PlainWord)];
         string[] written = [.. others.Zip(others.Skip(1)).Where(pair => ReflexParser.PlacingVerbs.Contains(pair.First)).Select(pair => pair.Second)];
         var echo = Enumerable.Range(1, Math.Max(0, spoken.Length - 2)).FirstOrDefault(index => spoken[index] == "e" && said[index - 1] is [.., 'e'] && ReflexParser.PlacingVerbs.Contains(said[index - 1])
@@ -77,10 +78,10 @@ public sealed record Reading(string Text, double Confidence = 1)
     private static bool IsName(string word)
     {
         var single = word.StartsWith("rr") ? word[1..] : word;
-        return EditDistance(single, "rasante") < 2 || EditDistance(single, "razante") < 2;
+        return EditDistance(single, "rasante") < ByLanguage(2, 3) || EditDistance(single, "razante") < 2;
     }
 
-    private static readonly HashSet<string> Greetings = ["o", "oi", "ei", "ola", "ok", "hei"];
+    private static readonly Worded Greetings = new(["o", "oi", "ei", "ola", "ok", "hei"], ["hey", "hi", "hello", "ok", "okay", "oh", "yo"]);
 }
 
 /// <summary>
@@ -161,7 +162,7 @@ public sealed record Heard
 
     internal bool HasRestrictions => Readings.Any(reading => !new Restrictions([reading.Text]).IsEmpty);
 
-    private static readonly HashSet<string> OtherKinds = ["link", "links", "aba", "abas", "opcao", "opcoes", "menu", "menus"];
+    private static readonly Worded OtherKinds = new(["link", "links", "aba", "abas", "opcao", "opcoes", "menu", "menus"], ["link", "links", "tab", "tabs", "option", "options", "menu", "menus"]);
 
     internal bool MentionsAnotherKind => Readings.Any(reading => OtherKinds.Overlaps(Words(reading.Text)));
 
@@ -192,8 +193,8 @@ public sealed record Heard
                 var plain = spoken.Select(word => string.Concat(Words(word))).ToArray();
                 if (plain is not [var verb, ..] || !ValueVerbs.Contains(verb)) continue;
                 for (var no = 1; no + 2 < plain.Length; no++)
-                    if (plain[no] == "nao" && RepeatsVerb(plain, no + 1))
-                        return (string.Join(' ', spoken[..no]), $"não, {spoken[0].ToLowerInvariant()} {string.Join(' ', spoken[(no + 2)..])}");
+                    if (plain[no] == ByLanguage("nao", "no") && RepeatsVerb(plain, no + 1))
+                        return (string.Join(' ', spoken[..no]), ByLanguage("não, ", "no, ") + $"{spoken[0].ToLowerInvariant()} {string.Join(' ', spoken[(no + 2)..])}");
             }
             return null;
         }
@@ -210,8 +211,9 @@ public sealed record Heard
             || plain[0] == "bota" && plain[place] is "vota" or "volta" && IsNumber(plain[1]) && IsNumber(plain[place + 1]);
     }
 
-    private static readonly HashSet<string> ValueVerbs =
-        ["bota", "poe", "coloca", "coloque", "escreve", "escreva", "muda", "troca", "deixa", "preenche", "marca", "escolhe"];
+    private static readonly Worded ValueVerbs = new(
+        ["bota", "poe", "coloca", "coloque", "escreve", "escreva", "muda", "troca", "deixa", "preenche", "marca", "escolhe"],
+        ["put", "write", "enter", "set", "change", "choose", "select", "pick", "fill", "mark", "leave"]);
 }
 
 public sealed partial class ReflexParser

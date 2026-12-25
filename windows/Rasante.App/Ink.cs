@@ -34,25 +34,55 @@ internal static class Ink
         Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", name, null);
 }
 
-/// <summary>As cores das janelas comuns, claras, escuras ou as do alto contraste.</summary>
-internal sealed record Palette(Brush Page, Brush Card, Brush Edge, Brush Text, Brush Quiet, Brush Button, Brush ButtonEdge,
-    Brush On, Brush OnEdge, Brush Knob, Brush KnobOn, Brush OffEdge, Brush Good, Brush Alert, bool IsDark)
+internal static class Sea
+{
+    public static readonly Color SunColor = Color.FromRgb(0xFF, 0xAB, 0x3D), EmberColor = Color.FromRgb(0xFF, 0x78, 0x1A);
+    public static readonly Brush Foam = Ink.Solid(0xB8, 0xE3, 0xEB), Sun = Ink.Solid(SunColor), Mint = Ink.Solid(0x80, 0xED, 0xAB), Night = Ink.Solid(0x05, 0x33, 0x42);
+    public static readonly Brush Warmth = Down(SunColor, EmberColor);
+
+    public static Color Of(uint rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+
+    public static Color Faded(Color color, double strength) => Color.FromArgb((byte)Math.Round(Math.Clamp(strength, 0, 1) * 255), color.R, color.G, color.B);
+
+    public static Color Mix(Color from, Color to, double share)
+    {
+        byte Between(byte start, byte end) => (byte)Math.Round(start + (end - start) * Math.Clamp(share, 0, 1));
+        return Color.FromRgb(Between(from.R, to.R), Between(from.G, to.G), Between(from.B, to.B));
+    }
+
+    public static Color Surface(bool isDark) => Of(isDark ? 0x082E3Bu : 0x0B5466u);
+    public static Color Bottom(bool isDark) => Of(isDark ? 0x03171Fu : 0x052B38u);
+    public static Brush Water(bool isDark) => Down(Surface(isDark), Bottom(isDark));
+
+    public static Brush Down(Color top, Color bottom)
+    {
+        LinearGradientBrush brush = new(top, bottom, 90);
+        brush.Freeze();
+        return brush;
+    }
+}
+
+/// <summary>As cores das janelas comuns, debaixo d'água, ou as do alto contraste.</summary>
+internal sealed record Palette(Brush Page, Brush Edge, Brush Text, Brush Quiet, Brush Accent, Brush Button, Brush? ButtonEdge, Brush On, Brush OnText, Brush? OnEdge,
+    Brush Off, Brush Knob, Brush Track, Brush Chosen, Brush ChosenText, Brush Field, Brush FieldEdge, Brush Focus, Brush Good, Brush Alert, bool IsDark, bool IsPlain)
 {
     public static Palette Now()
     {
         if (Ink.IsHighContrast)
         {
-            Brush page = SystemColors.WindowBrush, text = SystemColors.WindowTextBrush, chosen = SystemColors.HighlightBrush;
-            return new(page, page, text, text, text, SystemColors.ControlBrush, SystemColors.ControlTextBrush,
-                chosen, text, text, SystemColors.HighlightTextBrush, text, text, text, IsDark: false);
+            Brush page = SystemColors.WindowBrush, text = SystemColors.WindowTextBrush, chosen = SystemColors.HighlightBrush, onChosen = SystemColors.HighlightTextBrush;
+            return new(page, text, text, text, text, SystemColors.ControlBrush, SystemColors.ControlTextBrush, chosen, onChosen, text,
+                page, text, page, chosen, onChosen, page, text, chosen, text, text, IsDark: false, IsPlain: true);
         }
-        static Brush Of(uint rgb) => Ink.Solid((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
-        return Ink.IsDark
-            ? new(Of(0x202020), Of(0x2B2B2B), Of(0x3A3A3A), Of(0xFFFFFF), Of(0xC8C8C8), Of(0x373737), Of(0x454545),
-                Ink.Orange, Ink.Orange, Of(0xCFCFCF), Ink.OnOrange, Of(0x9E9E9E), Of(0x32D158), Ink.Orange, IsDark: true)
-            : new(Of(0xF3F3F3), Of(0xFCFCFC), Of(0xE3E3E3), Of(0x1B1B1B), Of(0x5F5F5F), Of(0xFFFFFF), Of(0xCCCCCC),
-                Ink.Orange, Of(0xB85A00), Of(0x5D5D5D), Ink.OnOrange, Of(0x868686), Of(0x1F9D43), Of(0xC25E00), IsDark: false);
+        static Brush White(double strength) => Ink.Solid(255, 255, 255, strength);
+        var isDark = Ink.IsDark;
+        return new(Sea.Water(isDark), White(0.11), Brushes.White, White(0.76), Sea.Foam, White(0.15), null, Sea.Warmth, Ink.OnOrange, null,
+            White(0.2), Brushes.White, Ink.Solid(0, 0, 0, 0.18), White(0.94), Sea.Night, Ink.Solid(0, 0, 0, 0.2), White(0.16), Sea.Sun, Sea.Mint, Sea.Sun, isDark, IsPlain: false);
     }
+
+    public bool HasDarkFrame => !IsPlain;
+    public ButtonLook Plain => new(Button, Text, ButtonEdge, Text);
+    public ButtonLook Main => new(On, OnText, OnEdge, Text);
 }
 
 /// <summary>Avisa quando mudam o tema, o contraste ou os monitores.</summary>
@@ -62,6 +92,8 @@ internal static class Surroundings
 
     /// <summary>Uma troca de tema chega como uma rajada de avisos.</summary>
     private static readonly Later Settling = new();
+
+    public static void Renew() => Changed?.Invoke();
 
     /// <summary>Uma vez só, na thread da interface.</summary>
     static Surroundings()
@@ -119,6 +151,27 @@ internal static class Animate
         }
         target.BeginAnimation(property, null);
         target.SetValue(property, value);
+    }
+
+    private static readonly IEasingFunction Springy = Frozen(new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.45 });
+
+    public static void Spring<T>(T target, DependencyProperty property, double value, double milliseconds) where T : DependencyObject, IAnimatable
+    {
+        if (milliseconds <= 0 || !IsOn)
+        {
+            To(target, property, value, 0);
+            return;
+        }
+        target.BeginAnimation(property, new DoubleAnimation(value, TimeSpan.FromMilliseconds(milliseconds)) { EasingFunction = Springy });
+    }
+
+    public static void Slide(UIElement element, double from, double milliseconds = 320)
+    {
+        if (!IsOn) return;
+        TranslateTransform place = new();
+        element.RenderTransform = place;
+        place.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from, 0, TimeSpan.FromMilliseconds(milliseconds)) { EasingFunction = Smooth });
+        Enter(element, milliseconds);
     }
 
     /// <summary>Entra aos poucos.</summary>

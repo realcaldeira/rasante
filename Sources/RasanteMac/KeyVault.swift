@@ -2,24 +2,37 @@ import Foundation
 import RasanteCore
 import Security
 
-/// A chave da API, guardada nas Chaves do macOS.
+/// O que dá acesso a cada IA, guardado nas Chaves do macOS.
 public enum KeyVault {
-  private static var item: [CFString: Any] {
-    [kSecClass: kSecClassGenericPassword, kSecAttrService: "Rasante", kSecAttrAccount: "anthropic-api-key"]
+  public static func read(_ provider: Provider) -> String? { load(account(of: provider)).map { String(decoding: $0, as: UTF8.self) } }
+
+  public static func remove(_ provider: Provider) { store(nil, account(of: provider)) }
+
+  @discardableResult public static func save(_ key: String, for provider: Provider) -> Bool { store(Data(key.utf8), account(of: provider)) }
+
+  private static func account(of provider: Provider) -> String {
+    switch provider {
+    case .claude: "anthropic-api-key"
+    case .chatGPT: "openai-api-key"
+    case .gemini: "gemini-api-key"
+    }
   }
 
-  public static func read() -> String? {
+  private static func item(_ account: String) -> [CFString: Any] {
+    [kSecClass: kSecClassGenericPassword, kSecAttrService: "Rasante", kSecAttrAccount: account]
+  }
+
+  static func load(_ account: String) -> Data? {
     var found: CFTypeRef?
-    let query = item.merging([kSecReturnData: true]) { $1 }
-    guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
-    return String(decoding: data, as: UTF8.self)
+    let query = item(account).merging([kSecReturnData: true]) { $1 }
+    return SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess ? found as? Data : nil
   }
 
-  public static func remove() { SecItemDelete(item as CFDictionary) }
-
-  public static func save(_ key: String) -> Bool {
-    SecItemDelete(item as CFDictionary)
-    return SecItemAdd(item.merging([kSecValueData: Data(key.utf8)]) { $1 } as CFDictionary, nil) == errSecSuccess
+  @discardableResult static func store(_ data: Data?, _ account: String) -> Bool {
+    let item = item(account)
+    guard let data else { return [errSecSuccess, errSecItemNotFound].contains(SecItemDelete(item as CFDictionary)) }
+    let status = SecItemUpdate(item as CFDictionary, [kSecValueData: data] as CFDictionary)
+    return status == errSecSuccess || status == errSecItemNotFound && SecItemAdd(item.merging([kSecValueData: data]) { $1 } as CFDictionary, nil) == errSecSuccess
   }
 }
 
@@ -27,24 +40,13 @@ public enum KeyVault {
 public actor BrowserSignIn {
   private static let lifetime = Duration.seconds(60)
   private var cached: (token: String, readAt: ContinuousClock.Instant)?
-  private let route: Route?
 
-  public init(route: Route? = nil) { self.route = route }
+  public init() {}
 
-  /// A chave da API salva nas Chaves, se houver; senão, o login do navegador.
-  public func credential() async -> Credential? {
-    if let key = KeyVault.read() { return .apiKey(key) }
-    return await token().map(Credential.token)
-  }
+  /// Um acesso recusado não fica guardado: depois de um login novo, vale o novo na hora.
+  func forget() { cached = nil }
 
-  /// O modelo com este acesso. Um acesso recusado não fica guardado: depois de um login novo, vale o novo na hora.
-  public nonisolated var brain: ClaudeBrain {
-    ClaudeBrain(credential: { await self.credential() }, onRejected: { await self.forget() }, owner: NSFullUserName, route: route)
-  }
-
-  private func forget() { cached = nil }
-
-  private func token() async -> String? {
+  func token() async -> String? {
     if let cached, .now - cached.readAt < Self.lifetime { return cached.token }
     guard let program = LoginProgram.installed,
           let token = await Self.output(of: program, ["auth", "print-credentials", "--access-token"]) else { return nil }

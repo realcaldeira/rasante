@@ -13,7 +13,7 @@ public class ReachTests
         ("field", "Nome"), ("field", "Cidade"), ("radio", "Retirar na loja"), ("text", "Quantidade: 1"), ("button", "Aumentar"), ("button", "Salvar"), ("button", "Ana Lima"));
 
     private static string Model(string said, Snapshot? screen = null, int failures = 0, string[]? history = null, string[]? recent = null, string[]? later = null) =>
-        ClaudeBrain.Model(new(said, screen ?? Clients, history ?? [], failures: failures, later: later, recent: recent));
+        ModelBrain.Model(new(said, screen ?? Clients, history ?? [], failures: failures, later: later, recent: recent));
 
     [Theory]
     [InlineData("Marca a Elisa Prado como urgente")]
@@ -314,8 +314,8 @@ public class ReachTests
     [Fact] public void AnAnswerAWatchOrSomethingToShowStaysWithTheFastModel()
     {
         const string said = "Marca a Elisa Prado como urgente";
-        Assert.Equal(Fast, ClaudeBrain.Model(new(said, Clients, [], pending: new("Marca a Elisa", "Como?"))));
-        Assert.Equal(Fast, ClaudeBrain.Model(new(said, Clients, [], watching: new("a Elisa responder"))));
+        Assert.Equal(Fast, ModelBrain.Model(new(said, Clients, [], pending: new("Marca a Elisa", "Como?"))));
+        Assert.Equal(Fast, ModelBrain.Model(new(said, Clients, [], watching: new("a Elisa responder"))));
         Assert.Equal(Fast, Model($"{said} e mostra"));
     }
 

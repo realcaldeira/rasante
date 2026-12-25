@@ -1,5 +1,6 @@
 import AppKit
 import RasanteCore
+import SwiftUI
 
 /// O cursor do Rasante: vai até o ponto antes de cada clique, para dar para ver onde ele vai mexer. É só desenho, não recebe cliques.
 @MainActor final class Guide {
@@ -8,7 +9,7 @@ import RasanteCore
   private static let longestGlide = 0.13, shortestGlide = 0.07
 
   let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: side, height: side), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-  private let rings = [CAShapeLayer(), CAShapeLayer()], arrow = CAShapeLayer(), glow = CAGradientLayer()
+  private let rings = [CAShapeLayer(), CAShapeLayer()], arrow = CAShapeLayer(), glow = CAGradientLayer(), drops = CAReplicatorLayer(), drop = CAShapeLayer()
   private var hiding: Task<Void, Never>?, gliding: Task<Void, Never>?, closing: Task<Void, Never>?
   /// O rastro de luz do último voo, um painel por tela que ele cruzou.
   private(set) var trails: [NSPanel] = []
@@ -37,16 +38,38 @@ import RasanteCore
     glow.frame = view.bounds
     arrow.path = Self.arrow
     arrow.position = tip
-    arrow.fillColor = NSColor.systemOrange.cgColor
+    arrow.fillColor = NSColor.white.cgColor
     arrow.strokeColor = NSColor.white.cgColor
-    arrow.lineWidth = 2.5
+    arrow.lineWidth = 4.5
+    arrow.addSublayer(Self.paint())
     arrow.lineJoin = .round
     arrow.shadowOpacity = 0.45
     arrow.shadowRadius = 4
     arrow.shadowOffset = CGSize(width: 0, height: -2)
-    ([glow] + rings + [arrow]).forEach { view.layer?.addSublayer($0) }
+    let ray = CGMutablePath()
+    ray.addLines(between: [CGPoint(x: 0, y: 21), CGPoint(x: 0, y: 41)])
+    drop.path = ray
+    drop.strokeColor = NSColor(Sea.ember).cgColor
+    drop.lineWidth = 3
+    drop.lineCap = .round
+    drop.opacity = 0
+    drops.position = tip
+    drops.instanceCount = 9
+    drops.instanceTransform = CATransform3DMakeRotation(2 * .pi / 9, 0, 0, 1)
+    drops.addSublayer(drop)
+    ([glow] + rings + [drops, arrow]).forEach { view.layer?.addSublayer($0) }
     panel.contentView = view
     _ = Self.overlay(panel)
+  }
+
+  private static func paint() -> CALayer {
+    let paint = CAGradientLayer(), shape = CAShapeLayer(), box = arrow.boundingBox
+    paint.frame = box
+    paint.colors = [Sea.ember, Sea.sun].map { NSColor($0).cgColor }
+    shape.path = arrow
+    shape.position = CGPoint(x: -box.minX, y: -box.minY)
+    paint.mask = shape
+    return paint
   }
 
   /// Por cima de tudo, só para olhar.
@@ -295,6 +318,15 @@ import RasanteCore
     press.keyTimes = [0, 0.3, 0.7, 1]
     press.duration = 0.32
     arrow.add(press, forKey: "press")
+    let start = CABasicAnimation(keyPath: "strokeStart"), end = CABasicAnimation(keyPath: "strokeEnd"), glint = CAKeyframeAnimation(keyPath: "opacity"), splash = CAAnimationGroup()
+    (start.fromValue, start.toValue) = (0, 1)
+    (end.fromValue, end.toValue) = (0.1, 1)
+    end.duration = 0.26
+    glint.values = [0.95, 0.95, 0]
+    splash.animations = [start, end, glint]
+    splash.duration = 0.42
+    splash.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    drop.add(splash, forKey: "splash")
     for (index, ring) in rings.enumerated() {
       let grow = CABasicAnimation(keyPath: "transform.scale")
       grow.fromValue = 0.3

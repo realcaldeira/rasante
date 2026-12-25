@@ -36,9 +36,19 @@ extension Judge {
         let rival = await callIn(tool)
         if tool == .rasante && rival == nil { return print("Não consegui abrir o Rasante.\nfim") }
         arena.window.orderOut(nil)
+        if isAutomatic && write == nil { continue }
+        var strikes = 0
         for (index, task) in tasks.enumerated() where !Task.isCancelled {
           progress = "\(tool.rawValue) · \(round) · \(index + 1)/\(tasks.count)\n"
-          results.append(await judge(task, in: office, for: tool, run: RunInfo(round: round, place: place + 1, isCold: index == 0)))
+          take = tool.take(round, index)
+          let result = await judge(task, in: office, for: tool, run: RunInfo(round: round, place: place + 1, isCold: index == 0))
+          if isStuck {
+            strikes += 1
+            reportTrouble(with: tool, in: task.say, isLast: strikes == 2)
+            if strikes == 2 { break }
+            continue
+          }
+          results.append(result)
           if let line = try? results.last?.line { print(line) }
         }
         office.window.orderOut(nil)
@@ -46,6 +56,7 @@ extension Judge {
           results.append(await judgeReaction(for: tool, run: RunInfo(round: round, place: place + 1, isCold: tasks.isEmpty)))
           if let line = try? results.last?.line { print(line) }
         }
+        await typist?.dismiss()
         rival?.terminate()
       }
     }
@@ -57,7 +68,7 @@ extension Judge {
 
   func judge(_ task: OfficeTask, in office: Office, for tool: Contestant, run: RunInfo) async -> LongResult {
     let stop = StopPanel()
-    if bubble != nil { stop.show(beside: office.window) }
+    if bubble != nil, write == nil { stop.show(beside: office.window) }
     defer { stop.hide() }
     office.reset(at: task.start, seed: task.seed)
     if bubble != nil {
@@ -66,11 +77,14 @@ extension Judge {
       NSApp.activate()
     }
     try? await Task.sleep(for: settling)
-    beginAsking(task.say, limit: longLimit)
+    scene = { office.window.contentView }
+    let isReady = write == nil ? true : await takeFront(office.window)
+    if isReady { beginAsking(task.say, limit: longLimit) } else { giveUp(for: .noFront) }
     onAskLong(task)
     var rightSince: Duration?, hasCorrected = false, isLate = false
     while !Task.isCancelled {
       try? await Task.sleep(for: .milliseconds(10))
+      if isStuck { break }
       let now = ContinuousClock.now - start, state = mode == .voice ? office.state.asHeard : office.state
       if watch.outcome(at: now) == .notSpoken {
         beginAsking(task.say, limit: longLimit)
@@ -80,7 +94,8 @@ extension Judge {
       guard let asked = watch.requestEnd else { continue }
       if let correction = task.correction, !hasCorrected, office.lastChange != nil {
         hasCorrected = true
-        bubble?.show("\(progress)Agora \(mode == .voice ? "diga" : "envie"): \(correction)")
+        if write == nil { bubble?.show("\(progress)Agora \(mode == .voice ? "diga" : "envie"): \(correction)") }
+        deliver(correction)
       }
       if task.isViolated(state) { break }
       if let since = rightSince, now - since >= Self.steadyTime { break }
@@ -88,8 +103,10 @@ extension Judge {
       if now - asked >= longLimit { isLate = true; break }
     }
     endAsking()
+    await endFilm()
     let end = watch.requestEnd ?? .zero, state = mode == .voice ? office.state.asHeard : office.state
-    let grade: LongResult.Grade = task.isViolated(state) ? .violation : task.isDone(state) ? .right : isLate ? .timeout : askWhatWasSaid()
+    if trouble == .notSent, isLate { isStuck = true }
+    let grade: LongResult.Grade = isStuck ? .unclear : task.isViolated(state) ? .violation : task.isDone(state) ? .right : isLate ? .timeout : askWhatWasSaid()
     let first = office.lastFirstChange.map { ($0 - start - end) / .seconds(1) }
     var result = LongResult(tool: tool, say: task.say, grade: grade, seconds: rightSince.map { ($0 - end) / .seconds(1) }, firstChange: first, mode: mode, run: run)
     if grade != .right { (result.mistake, result.share) = (mistake(in: task.say, by: tool), task.share(state)) }
@@ -119,7 +136,7 @@ extension Judge {
   }
 
   private func askWhatWasSaid() -> LongResult.Grade {
-    guard bubble != nil else { return .unclear }
+    guard bubble != nil, write == nil else { return .unclear }
     let alert = NSAlert()
     alert.messageText = "O que o assistente disse no fim?"
     for title in ["Não sei", "Que não conseguiu", "Fez uma pergunta", "Que terminou"] { alert.addButton(withTitle: title) }

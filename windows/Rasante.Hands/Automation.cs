@@ -66,7 +66,7 @@ internal sealed class Automation
         if (result != Ole.Ok) throw Unavailable();
     }
 
-    private static HandsException Unavailable() => new("O Windows não deixou ler a tela agora.");
+    private static HandsException Unavailable() => new(Tr("O Windows não deixou ler a tela agora.", "Windows didn't let me read the screen just now."));
 
     /// <summary>A janela com tudo que está à vista dentro dela, numa ida só.</summary>
     public int ReadWhole(nint window, bool keepsLinks, out IUIAutomationElement? root) =>

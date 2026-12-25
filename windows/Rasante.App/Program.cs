@@ -32,7 +32,9 @@ internal static class Program
         {
             try
             {
-                assistant = new(await Task.Run(() => new InstalledApps()));
+                Preferences preferences = new();
+                Current = preferences.Language;
+                assistant = new(await Task.Run(() => new InstalledApps()), preferences);
                 assistant.Start(showsSettings: !arguments.Contains("--background"));
                 ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(assistant.ShowSettings), null, Timeout.Infinite, executeOnlyOnce: false);
             }
@@ -40,7 +42,7 @@ internal static class Program
             {
                 // Sem isto, o app sumiria sem dizer nada.
                 Log.Sink?.Invoke("app", $"não abriu: {error}");
-                MessageBox.Show($"O Rasante não conseguiu abrir.\n\n{error.Message}\n\nOs detalhes estão em {Diary.Folder}", "Rasante", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(Tr($"O Rasante não conseguiu abrir.\n\n{error.Message}\n\nOs detalhes estão em {Diary.Folder}", $"Rasante couldn't open.\n\n{error.Message}\n\nThe details are in {Diary.Folder}"), "Rasante", MessageBoxButton.OK, MessageBoxImage.Error);
                 app.Shutdown(1);
             }
         };

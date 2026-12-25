@@ -4,7 +4,7 @@ import Testing
 @testable import Rasante
 
 struct InstructionsTests {
-  private static let source = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources/RasanteCore/ClaudeBrain.swift")
+  private static let source = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources/RasanteCore/ModelBrain.swift")
 
   private func instructions() throws -> String {
     let pieces = try String(contentsOf: Self.source, encoding: .utf8).components(separatedBy: "\"\"\"")

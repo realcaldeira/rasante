@@ -69,8 +69,8 @@ extension ScreenTests {
       let model = SettingsModel()
       model.account = .none
       var isIn = false, entries = 0
-      model.readAccount = { isIn ? .token("t") : nil }
-      model.signIn = {
+      model.readAccount = { _ in isIn ? .token("t") : nil }
+      model.signIn = { _ in
         entries += 1
         try? await Task.sleep(for: .milliseconds(60))
         isIn = true

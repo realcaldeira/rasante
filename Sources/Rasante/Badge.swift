@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// O que aparece no topo da tela, na barra de menus.
 @MainActor enum Badge {
@@ -72,8 +73,8 @@ import AppKit
     let barsStart = textStart + max(ceil(textSize.width), fixed ?? 0) + 6
     let width = isListening ? barsStart + 13 + 8 : textStart + ceil(textSize.width) + 9
     return NSImage(size: NSSize(width: width, height: height), flipped: false) { area in
-      (isListening ? NSColor.systemOrange : NSColor(white: 0.42, alpha: 1)).setFill()
-      NSBezierPath(roundedRect: area.insetBy(dx: 0, dy: 1), xRadius: 10, yRadius: 10).fill()
+      let pill = NSBezierPath(roundedRect: area.insetBy(dx: 0, dy: 1), xRadius: 10, yRadius: 10), gray = NSColor(white: 0.42, alpha: 1)
+      NSGradient(starting: isListening ? NSColor(Sea.sun) : gray, ending: isListening ? NSColor(Sea.ember) : gray)?.draw(in: pill, angle: -90)
       symbol?.draw(at: NSPoint(x: 8, y: (area.height - symbolSize.height) / 2), from: .zero, operation: .sourceOver, fraction: 1)
       words.draw(at: NSPoint(x: textStart, y: (area.height - textSize.height) / 2))
       guard let bars else { return true }

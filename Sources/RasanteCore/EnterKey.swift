@@ -6,6 +6,7 @@ struct EnterKey {
   private let order: [String]
 
   init?(in text: String) {
+    if Language.isEnglish { return nil }
     let spoken = text.split(whereSeparator: \.isWhitespace), plain = spoken.map { plainWord(String($0)) }
     guard let (start, end) = plain.indices.reversed().lazy.compactMap({ start in Self.end(from: start, in: plain, of: spoken).map { (start, $0) } }).first else { return nil }
     let verb = plain[start], isPressed = Self.pressing.contains(verb)
@@ -50,6 +51,6 @@ struct EnterKey {
 
   private static let giving: Set = ["da", "dar", "down"], pressing: Set = ["aperta", "aperte", "apertar", "pressiona", "pressione"]
   private static let misheard: Set = ["encher", "ente", "enter", "enther", "entre", "inter", "wenter", "winter"]
-  private static let after = ReflexParser.linkWords.union(["agora", "ja", "la", "por", "pra"]), prepositions: Set = ["da", "das", "de", "do", "dos"]
+  private static let after = ReflexParser.linkWords.portuguese.union(["agora", "ja", "la", "por", "pra"]), prepositions: Set = ["da", "das", "de", "do", "dos"]
   private static let sounds = [Sound(["da", "enter"]), Sound(["da", "um", "enter"])], farthest = 0.2, longestLoss = 3
 }
