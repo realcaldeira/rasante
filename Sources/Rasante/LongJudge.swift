@@ -38,6 +38,7 @@ extension Judge {
         arena.window.orderOut(nil)
         for (index, task) in tasks.enumerated() where !Task.isCancelled {
           progress = "\(tool.rawValue) · \(round) · \(index + 1)/\(tasks.count)\n"
+          take = tool.take(round, index)
           results.append(await judge(task, in: office, for: tool, run: RunInfo(round: round, place: place + 1, isCold: index == 0)))
           if let line = try? results.last?.line { print(line) }
         }
@@ -66,6 +67,7 @@ extension Judge {
       NSApp.activate()
     }
     try? await Task.sleep(for: settling)
+    scene = { office.window.contentView }
     beginAsking(task.say, limit: longLimit)
     onAskLong(task)
     var rightSince: Duration?, hasCorrected = false, isLate = false
@@ -88,6 +90,7 @@ extension Judge {
       if now - asked >= longLimit { isLate = true; break }
     }
     endAsking()
+    await endFilm()
     let end = watch.requestEnd ?? .zero, state = mode == .voice ? office.state.asHeard : office.state
     let grade: LongResult.Grade = task.isViolated(state) ? .violation : task.isDone(state) ? .right : isLate ? .timeout : askWhatWasSaid()
     let first = office.lastFirstChange.map { ($0 - start - end) / .seconds(1) }

@@ -152,6 +152,10 @@ struct ContestTask: Sendable {
   private var awaitingSubmit = false
   private var submittedReply: Duration?
   var progress = ""
+  var films: URL?
+  var take = ""
+  var scene: () -> NSView? = { nil }
+  private var film: Film?
   var longTasks: [OfficeTask] = []
   var reacts = false
   var longLimit = Duration.seconds(150)
@@ -224,7 +228,15 @@ struct ContestTask: Sendable {
     markRequest()
   }
 
-  private func markRequest() { (askedAt, linesBefore) = (.now, heardLines.count) }
+  private func markRequest() {
+    (askedAt, linesBefore) = (.now, heardLines.count)
+    film = films.map { Film(in: $0.appending(path: take), of: scene) }
+  }
+
+  func endFilm() async {
+    await film?.stop()
+    film = nil
+  }
 
   private var heardLines: [Substring] { ((try? String(contentsOf: heardFile, encoding: .utf8)) ?? "").split(separator: "\n") }
 
@@ -250,6 +262,7 @@ struct ContestTask: Sendable {
         for (index, task) in tasks.enumerated() {
           if Task.isCancelled { break }
           progress = "\(tool.rawValue) · \(round) · \(index + 1)/\(tasks.count)\n"
+          take = tool.take(round, index)
           var result = await judge(task, for: tool)
           result.mode = mode
           if extended { result.round = round }
@@ -295,6 +308,7 @@ struct ContestTask: Sendable {
   func judge(_ task: ContestTask, for tool: Contestant) async -> ContestResult {
     let hadCalculator = !NSRunningApplication.runningApplications(withBundleIdentifier: ContestTask.calculator).isEmpty
     arena.comeToFront()
+    scene = { [arena] in arena.window.contentView }
     // Quem acabou de agir ainda confere o que fez. Com a tela limpa antes disso, ele faria tudo de novo.
     try? await Task.sleep(for: settling)
     await ask(task)
@@ -321,6 +335,7 @@ struct ContestTask: Sendable {
       }
     }
     awaitingSubmit = false
+    await endFilm()
     if mode == .text { checkWrittenReply() }
     if watch.heardMore, trial?.received == .silence { trial?.answer(Heard(""), at: .now - start) }
     if trial?.expected == .unclear, trial?.received == .unclear, trial?.actions == 0, bubble != nil {
@@ -422,6 +437,10 @@ struct ContestTask: Sendable {
   }
 
   @objc private func begin() { hasStarted = true }
+}
+
+extension Contestant {
+  func take(_ round: Int, _ index: Int) -> String { "\(rawValue.lowercased())-\(round)-\(String(format: "%02d", index + 1))" }
 }
 
 private extension AVAudioPCMBuffer {

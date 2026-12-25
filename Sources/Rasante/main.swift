@@ -177,7 +177,7 @@ if arguments.isEmpty || arguments[0] == "--background" {
       exit(0)
     }
     await LongTasks.run(task.map { list[$0...].prefix(1) } ?? list[...], times: numbers.first ?? 1, isVerbose: arguments.contains("--passos"),
-                        seesScreen: !arguments.contains("--sem-visao"), isCrowded: arguments.contains("--wide"))
+                        seesScreen: !arguments.contains("--sem-visao"), isCrowded: arguments.contains("--wide"), films: Film.folder(in: arguments))
     exit(0)
   }
 } else if arguments[0] == "--judge" {
@@ -192,6 +192,7 @@ if arguments.isEmpty || arguments[0] == "--background" {
     if options.contains("--hard") { judge.longTasks += OfficeTask.hard }
     if options.contains("--new") { judge.longTasks += OfficeTask.blind }
     judge.reacts = options.contains("--reaction")
+    judge.films = Film.folder(in: arguments)
     await judge.run(tools, mode: options.contains("--text") ? .text : .voice, extended: options.contains("--benchmark") || round != nil, round: round)
     exit(0)
   }

@@ -22,11 +22,12 @@ if [[ $1 == placar ]]; then
   shift
   exec $app/Contents/MacOS/Rasante --scoreboard $results/comparacao-*.txt "$@"
 fi
-result=$results/comparacao-$(date +%Y%m%d-%H%M%S).txt
+stamp=$(date +%Y%m%d-%H%M%S)
+result=$results/comparacao-$stamp.txt
 # Com o Rasante aberto, os dois ouviriam a mesma frase.
 pkill -x Rasante
 : > "$result"
-open -n --stdout "$result" --stderr "$result" "$app" --args --judge "$@" || exit 1
+open -n --stdout "$result" --stderr "$result" "$app" --args --judge --films=$results/fotos-$stamp "$@" || exit 1
 echo "Vá para a janela “Loja de teste” e fique nela até aparecer “Comparação terminada”. O que o Rasante entender fica gravado só neste Mac."
 # Mostra as linhas novas a cada volta, até a última.
 shown=0

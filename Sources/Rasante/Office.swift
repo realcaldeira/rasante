@@ -455,12 +455,12 @@ struct OfficeTask: Sendable {
 
   private static let limit = Duration.seconds(150)
 
-  static func run(_ tasks: ArraySlice<OfficeTask>, times: Int, isVerbose: Bool, seesScreen: Bool = true, isCrowded: Bool = false) async {
+  static func run(_ tasks: ArraySlice<OfficeTask>, times: Int, isVerbose: Bool, seesScreen: Bool = true, isCrowded: Bool = false, films: URL? = nil) async {
     setvbuf(stdout, nil, _IOLBF, 0)
     let office = Office()
     var measures: [Measure] = [], mistakes: [Mistake] = []
-    for task in tasks {
-      for _ in 0..<times {
+    for (index, task) in tasks.enumerated() {
+      for time in 0..<times {
         office.reset(at: task.start, seed: task.seed)
         office.fault = task.fault
         let hands = OwnWindowHands(windowTitled: Office.title) { await office.pretend($0) }
@@ -471,6 +471,7 @@ struct OfficeTask: Sendable {
         let brain = CountingBrain(brain: service, isVerbose: isVerbose), followUps = FollowUps()
         let engine = Engine(parser: ReflexParser(installedApps: []), hands: hands, brain: brain, companion: task.reply.map { FixedReply(isYes: $0) } ?? DeclineAll())
         let trace = Trace(mode: .text)
+        let film = films.map { Film(in: $0.appending(path: "\(index + 1)-\(time + 1)")) { office.window.contentView } }
         let start = ContinuousClock.now
         let work = Task {
           await Trace.$current.withValue(trace) {
@@ -490,6 +491,7 @@ struct OfficeTask: Sendable {
         let outcome = await work.value, time = (ContinuousClock.now - start) / .seconds(1)
         clock.cancel()
         talk.cancel()
+        await film?.stop()
         let grade = task.grade(office.state, outcome, isLate: .now - start >= limit)
         let measure = trace.finish(outcome), cost = String(format: "%.4f", measure.cost)
         measures.append(measure)
