@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Confere no Mac o que não precisa do Windows ligado: regras, tamanhos e a ordem das funções do sistema. -->
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);CA1416;CS0649</NoWarn></PropertyGroup>
+  <ItemGroup><Compile Include="../Rasante.Hands/**/*.cs" Exclude="../Rasante.Hands/Microphone.cs;../Rasante.Hands/bin/**;../Rasante.Hands/obj/**" LinkBase="Hands" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../Rasante.Core/Rasante.Core.csproj" /></ItemGroup>
+</Project>

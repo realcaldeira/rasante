@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Confere no Mac as contas das janelas: lugar da legenda, telas com zoom, textos da etiqueta, ajustes. -->
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);CA1416</NoWarn></PropertyGroup>
+  <ItemGroup><Compile Include="../Rasante.App/Logic/*.cs" LinkBase="Logic" /><Compile Include="../Rasante.App/Native.cs" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../Rasante.Core/Rasante.Core.csproj" /></ItemGroup>
+</Project>

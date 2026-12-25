@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><NoWarn>$(NoWarn);xUnit1051</NoWarn></PropertyGroup>
+  <ItemGroup><PackageReference Include="xunit.v3" Version="3.2.0" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../Rasante.Core/Rasante.Core.csproj" /><ProjectReference Include="../Rasante.Ears/Rasante.Ears.csproj" /></ItemGroup>
+</Project>

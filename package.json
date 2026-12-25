@@ -1,0 +1,11 @@
+{
+  "name": "rasante",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "dev": "node dev.mjs",
+    "start": "node dev.mjs --once",
+    "build": "./build-app.sh",
+    "test": "./test.sh"
+  }
+}

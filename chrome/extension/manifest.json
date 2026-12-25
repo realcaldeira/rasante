@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Rasante",
+  "version": "0.1.0",
+  "description": "Mãos do Rasante dentro do Chrome.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApMkQ1kacSOr6NJqv7bndbHy1G+I5Iiy7BnkpXAEWV34eKfb9NT0A8RrAj1oSAfed5P7I4Y1HYklhGfmftPlm4yNxl6CiJIqfBvoXvGPOW15yAh6LIR/PjB/xnjpZEph/D1qe87pN6HaRdSDpZKru5xxDSS9eO8HMxwIHdVndbBXvWTlhbeyAz5od6YLjTAbn1y5Xc26hci/07HY2TRlf1GkQZzX9xR6Fnf64JO9o0XU/3Tl+aOyl290Q+zBvO6AIcdZHeaI8WmZ0y7V1hy6JsSwHN9dhB18OcjAZTD006ig0vCXg+83YpniXyarwvIbURB4FERWLfoip98CSGjctkwIDAQAB",
+  "permissions": ["tabs", "tabGroups", "scripting", "alarms", "debugger", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" }
+}
