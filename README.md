@@ -28,6 +28,63 @@ O Rasante controla o computador pela voz, em português. Você fala, e ele abre 
 
 Para interromper, diga "para", aperte Esc ou mexa o mouse. O Esc é o mais garantido.
 
+## Antes e depois
+
+Entre 23 e 24 de dezembro de 2026, o Rasante foi refeito para terminar o que começa. Aqui está o mesmo pedido, nas duas versões:
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/corrida-parada.webp">
+  <img src="docs/images/corrida.webp" width="100%" alt="As duas versões procuram o pedido mais caro numa lista de 70. A de antes termina em 57,5 segundos, e a de agora, em 8,5.">
+</picture>
+
+<sub>Cada versão foi filmada três vezes, e aqui está a de tempo do meio. Numa das outras duas, a versão antiga também marcou um pedido errado.</sub>
+
+A versão antiga também dizia que tinha terminado sem terminar. Foi assim nas três gravações de "Marca a Carla Dias como urgente". Este é o fim de uma delas:
+
+<table>
+<tr><th width="50%">Antes</th><th width="50%">Agora</th></tr>
+<tr>
+<td><img src="docs/images/urgente-antes.png" width="100%" alt="Ficha da Carla Dias com a opção Normal ainda marcada."></td>
+<td><img src="docs/images/urgente-agora.png" width="100%" alt="Ficha da Carla Dias com a opção Urgente marcada e o aviso Cliente salvo."></td>
+</tr>
+<tr>
+<td>Respondeu "Carla Dias marcada como urgente", mas deixou em <b>Normal</b>.</td>
+<td>Marcou <b>Urgente</b>, salvou e só então respondeu.</td>
+</tr>
+</table>
+
+No conjunto das tarefas:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/antes-depois-dark.svg">
+  <img src="docs/images/antes-depois-light.svg" width="100%" alt="Tarefas nunca vistas: de 80% para 94% certas. Tarefas usadas para melhorar o app: de 80% para 100%. Disse que terminou sem terminar: de 42 vezes em 281 para nenhuma em 205. Tempo das mesmas 35 tarefas: de 366 para 184 segundos.">
+</picture>
+
+Para o uso real, o número mais honesto é o das tarefas que ele nunca tinha visto.
+
+## Rasante e Skydive
+
+O Skydive é o controle por voz da OpenAI. **Os dois ainda não foram testados lado a lado.** O gráfico junta os tempos do Rasante, medidos aqui, com os do Skydive, publicados [neste teste de outra pessoa](https://dev.to/aleksei_aleinikov/chatgpt-skydive-review-i-gave-it-my-mac-five-tasks-and-a-trap-26hc). Serve como indício, não como prova.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/skydive-dark.svg">
+  <img src="docs/images/skydive-light.svg" width="100%" alt="Rasante e Skydive em cinco tarefas. Calculadora: 3,8 e 10 segundos. Pastas: 8,1 e 18. Seis campos: 2,7 e 11. Cidade que mais cresceu: 3,0 e 12. Total da nota: 2,9 e 11. O Rasante usou telas inventadas, e o Skydive, aplicativos de verdade.">
+</picture>
+
+| Ponto | Rasante | Skydive | Melhor hoje |
+|---|---|---|---|
+| Uso de verdade | Quase nenhum | Em uso desde 14/12/2026 | **Skydive** |
+| Tarefas longas | Só em telas inventadas | Em aplicativos de verdade | **Skydive** |
+| Windows | Nunca aberto num PC | Funciona | **Skydive** |
+| Preço | Cerca de US$ 0,01 por tarefa longa | US$ 100 a 500 por mês | **Rasante** |
+| Ouvir o dia todo | Não custa nada | Gasta o limite da semana | **Rasante** |
+| Privacidade | A voz não sai do computador | Envia a voz e o vídeo da tela | **Rasante** |
+| Permissão de gravar a tela | Só se você ligar a visão | Sempre | **Rasante** |
+| Antes de enviar ou apagar | Espera o seu "sim" | Pausa alguns segundos | **Rasante** |
+| Velocidade, acerto e português | Medidos só aqui | Medidos só por outros | Falta disputar |
+
+As informações sobre o Skydive vêm das [páginas da OpenAI](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows) e de testes publicados.
+
 ## Instalar no Mac
 
 Você precisa de:
@@ -75,20 +132,18 @@ Saem dois programas, sem instalador: `dist/windows/Rasante.exe`, para PCs comuns
 
 Comando direto não usa IA e não custa nada. Nos testes, um pedido curto com IA custou cerca de US$ 0,0001 e uma tarefa longa, US$ 0,011. Numa página com 200 itens, a tarefa longa subiu para US$ 0,05.
 
-## O que os testes mostram
+## Resultados por voz
 
-Medido em dezembro de 2026, num Mac mini M6, em telas inventadas:
+Medido em dezembro de 2026, com vozes artificiais, num Mac mini M6 e em telas inventadas:
 
 | | Resultado |
 |---|---|
-| Tarefas longas que ele nunca tinha visto | 198 de 210 certas (94%) |
-| Tarefas longas usadas para melhorar o app | 205 de 205 certas |
-| Tarefas longas por voz artificial | 80 de 82 certas |
-| Frases curtas por voz artificial | 371 de 372 certas |
+| Frases curtas | 371 de 372 certas |
+| Tarefas longas | 80 de 82 certas |
 | Comando direto, do fim da fala à ação | 0,34 s |
 | Pedido com IA, até a primeira ação | 0,92 s |
 
-Para o uso real, o número mais honesto é o primeiro. Com voz pouco nítida, ele ainda pode trocar números: confira telefones e valores ditados.
+Com voz pouco nítida, ele ainda pode trocar números: confira telefones e valores ditados.
 
 ## Testes
 
@@ -99,7 +154,7 @@ windows/test.sh                    # versão do Windows, em qualquer sistema
 ./compare.sh --help                # disputa com o Skydive, da OpenAI
 ```
 
-`test-real.sh` e `compare.sh` precisam do app montado e com as permissões dadas. Sem as opções acima, eles usam a sua voz e a sua conta da IA.
+`test-real.sh` e `compare.sh` precisam do app montado e com as permissões dadas. A disputa fotografa só a janela de teste, nunca a sua tela, e guarda as imagens em `~/Library/Logs/Rasante`. Sem as opções acima, eles usam a sua voz e a sua conta da IA.
 
 ## Onde fica cada coisa
 
