@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rasante: comece aqui</title>
+<style>
+:root{--deep:#0b5466;--floor:#042c38;--foam:#dff1f3;--page:#f3f9fa;--ink:#08303b;--soft:#3f626c;--line:#c9dfe3;--sun:#ffab3d;--ember:#ff781a}
+@media (prefers-color-scheme:dark){:root{--foam:#0b3742;--page:#04212a;--ink:#eef8fa;--soft:#a9c8cf;--line:#1c4a56}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:17px/1.55 system-ui,"Segoe UI",sans-serif}
+header{position:relative;height:330px;overflow:hidden;background:linear-gradient(#8fcfe0,#d4edeb 55%,#ffd9a3 78%);color:#082b36}
+@media (prefers-color-scheme:dark){body{background:linear-gradient(#0b5466 330px,#063441 700px,var(--page) 1500px)}header{background:linear-gradient(#051729,#143d54 50%,#b86642 78%);color:#fff}}
+header .wrap{position:relative;z-index:2;padding-top:52px}
+h1{margin:0;font-size:clamp(34px,6vw,54px);line-height:1.05;font-stretch:125%;font-weight:800;letter-spacing:-.01em;text-wrap:balance}
+header p{margin:12px 0 0;max-width:34em;font-weight:500}
+.wrap{max-width:800px;margin:0 auto;padding:0 24px}
+.sun{position:absolute;z-index:0;left:72%;top:172px;width:92px;height:92px;border-radius:50%;background:linear-gradient(#ffd473,var(--ember));box-shadow:0 0 110px 46px rgb(255 171 61/.55);animation:rise 1.8s cubic-bezier(.2,.8,.2,1) both}
+.scene{position:absolute;inset:auto 0 0;width:200%;height:132px;z-index:1}
+.scene path{animation:drift 14s linear infinite}
+.scene path:nth-child(2){animation-duration:9s}
+.scene path:nth-child(3){animation-duration:6.5s}
+.plane{position:absolute;z-index:2;left:60%;top:196px;width:60px;animation:glide 4s ease-in-out infinite}
+@keyframes rise{from{transform:translateY(120px)}to{transform:none}}
+@keyframes drift{to{transform:translateX(-600px)}}
+@keyframes glide{50%{transform:translateY(-9px) rotate(-3deg)}}
+@media (prefers-reduced-motion:reduce){.sun,.scene path,.plane{animation:none}}
+nav{position:absolute;z-index:3;right:24px;top:20px;display:flex;gap:2px;padding:3px;border-radius:99px;background:rgb(4 44 56/.55)}
+nav button{font:600 14px system-ui;border:0;border-radius:99px;padding:7px 14px;background:none;color:#fff;cursor:pointer}
+nav button[aria-pressed=true]{background:#fff;color:#08303b}
+:focus-visible{outline:3px solid var(--ember);outline-offset:2px}
+main.wrap{padding-top:44px;padding-bottom:72px}
+h2{margin:52px 0 6px;font-size:27px;line-height:1.2;font-stretch:112%;font-weight:750;text-wrap:balance}
+h2:first-child{margin-top:0}
+h2+p{margin-top:0;color:var(--soft)}
+ol{list-style:none;counter-reset:n;margin:18px 0 0;padding:0}
+ol li{counter-increment:n;position:relative;padding:0 0 18px 48px}
+ol li::before{content:counter(n);position:absolute;left:0;top:-1px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:700 15px system-ui;color:#1f1200;background:linear-gradient(var(--sun),var(--ember))}
+ol li:not(:last-child)::after{content:"";position:absolute;left:14px;top:34px;bottom:4px;width:2px;background:var(--line)}
+li small,.note{color:var(--soft);font-size:15.5px}
+li small{display:block}
+dl{margin:18px 0 0}
+dl div{display:grid;grid-template-columns:150px 1fr;gap:4px 20px;padding:13px 0;border-top:1px solid var(--line)}
+dt{font-weight:700}
+dd{margin:0}
+.say{margin:16px 0 0;padding:20px 24px;border-radius:20px;background:linear-gradient(var(--deep),var(--floor));color:#fff;font-size:20px;font-weight:550;line-height:1.65}
+a{color:inherit;text-decoration-color:var(--ember);text-decoration-thickness:2px;text-underline-offset:3px}
+@media (max-width:560px){dl div{grid-template-columns:1fr}nav{top:14px}header .wrap{padding-top:66px}}
+[lang][hidden]{display:none}
+</style>
+</head>
+<body>
+<header>
+  <nav aria-label="Idioma / Language"><button type="button" data-go="pt-BR" aria-pressed="true">Português</button><button type="button" data-go="en" aria-pressed="false">English</button></nav>
+  <div class="wrap">
+    <div lang="pt-BR"><h1>Comece a usar o Rasante</h1><p>Você fala, e ele abre apps, clica, digita e preenche por você.</p></div>
+    <div lang="en" hidden><h1>Get started with Rasante</h1><p>You talk, and it opens apps, clicks, types and fills things in for you.</p></div>
+  </div>
+  <div class="sun"></div>
+  <svg class="scene" viewBox="0 0 2400 132" preserveAspectRatio="none" aria-hidden="true">
+    <path fill="#66adba" d="M0 34q75-22 150 0t150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0V132H0z"/>
+    <path fill="#247d91" d="M0 54q100-26 200 0t200 0 200 0 200 0 200 0 200 0 200 0 200 0 200 0 200 0 200 0 200 0 200 0 200 0 200 0V132H0z"/>
+    <path fill="#0b5466" d="M0 80q75-30 150 0t150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0V132H0z"/>
+  </svg>
+  <svg class="plane" viewBox="0 0 60 40" aria-hidden="true"><path d="M57 17 22 4l4 9L4 16l1 11 22-2-2 11z" fill="#ff8a24" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/></svg>
+</header>
+
+<main class="wrap" lang="pt-BR">
+  <h2>No Mac</h2>
+  <p>Precisa de um Mac com chip da Apple e macOS 26 ou mais novo.</p>
+  <ol>
+    <li>Abra o <b>Rasante-Mac.dmg</b> e arraste o Rasante para a pasta <b>Applications</b>, que é a sua pasta Aplicativos.</li>
+    <li>Abra o Rasante pela pasta Aplicativos. O Mac vai avisar que não conseguiu verificar o app. Feche o aviso.<small>Isso acontece porque o app não passou pela verificação paga da Apple. Só continue se você recebeu o arquivo de quem confia.</small></li>
+    <li>Vá em <b>Ajustes do Sistema</b>, depois <b>Privacidade e Segurança</b>. Role até <b>Segurança</b> e clique em <b>Abrir</b> e em <b>Abrir Mesmo Assim</b>. Digite a senha do Mac.<small>O botão fica ali por cerca de uma hora. Se ele sumiu, tente abrir o app de novo. <a href="https://support.apple.com/pt-br/guide/mac-help/mh40616/mac">Passo a passo da Apple</a></small></li>
+    <li>Libere o <b>microfone</b> e a <b>Acessibilidade</b> quando o Mac pedir. A Acessibilidade é o que deixa o Rasante clicar e digitar.</li>
+    <li>Espere aparecer <b>Ouvindo</b>. Na primeira vez, o Mac pode baixar o reconhecimento de voz.</li>
+  </ol>
+
+  <h2>No Windows</h2>
+  <p>Precisa do Windows 11 ou do Windows 10 atualizado. Esta versão ainda não foi aberta num PC de verdade: se algo falhar, conte o que apareceu na tela.</p>
+  <ol>
+    <li>Extraia o <b>Rasante-Windows.zip</b> e abra o <b>Rasante.exe</b>.<small>Só use o arquivo ARM se o seu PC tiver um processador Snapdragon.</small></li>
+    <li>Se o Windows disser que protegeu o computador, clique em <b>Mais informações</b> e em <b>Executar assim mesmo</b>.<small>Se não houver essa opção, o Controle Inteligente de Aplicativos pode estar ligado. Ele barra programas sem assinatura e não abre exceção para um só. Nesse caso, não desligue a proteção só por causa do teste. <a href="https://support.microsoft.com/pt-br/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003">O que a Microsoft diz</a></small></li>
+    <li>Espere a voz baixar e aparecer <b>Ouvindo</b>. São cerca de 800 MB, uma vez só.</li>
+  </ol>
+
+  <h2>Escolha a inteligência artificial</h2>
+  <p>“Abre a Calculadora” funciona sem conta. Para pedidos maiores, entre com uma destas três. Dá para trocar quando quiser.</p>
+  <dl>
+    <div><dt>ChatGPT</dt><dd>Entre com a sua conta e use o plano que você já tem. Os pedidos contam no limite dele.</dd></div>
+    <div><dt>Gemini</dt><dd>O Google dá uma chave grátis, com limite por dia, e o Rasante mostra o caminho. Na faixa grátis, o Google pode usar o que o Rasante envia, e pessoas podem ler.</dd></div>
+    <div><dt>Claude</dt><dd>Entre com uma conta do Claude Console. O uso é cobrado por lá, à parte da assinatura do Claude.</dd></div>
+  </dl>
+
+  <h2>Fale o seu primeiro pedido</h2>
+  <p>Não precisa apertar nada. É só falar.</p>
+  <div class="say">“Abre a Calculadora”<br>“Rola para baixo”<br>“Clica em Salvar”<br>“Coloca Ana Lima no nome e Recife na cidade”</div>
+  <dl>
+    <div><dt>Para parar</dt><dd>Aperte <b>Esc</b>. Dizer “para” ou mexer o mouse também funciona.</dd></div>
+    <div><dt>Para desligar</dt><dd>Clique no botão grande dos Ajustes ou no ícone do Rasante, no topo do Mac ou perto do relógio do Windows.</dd></div>
+    <div><dt>Para mudar o idioma</dt><dd>Ajustes, Preferências, Idioma. Tudo passa para o inglês, inclusive o que você fala.</dd></div>
+  </dl>
+
+  <h2>O que sai do seu computador</h2>
+  <dl>
+    <div><dt>Sua voz</dt><dd>Nunca sai. Ela vira texto dentro do próprio computador.</dd></div>
+    <div><dt>O texto da tela</dt><dd>Vai para a IA que você escolheu, só quando o pedido precisa dela. Feche o que for particular antes de testar.</dd></div>
+    <div><dt>Fotos da tela</dt><dd>Só se você ligar “Ver a tela”. A borda pisca em laranja a cada foto.</dd></div>
+  </dl>
+  <p class="note">Antes de enviar, comprar ou apagar, o Rasante pergunta. Mesmo assim, é uma versão de teste: fique de olho na tela e não use com nada importante.</p>
+</main>
+
+<main class="wrap" lang="en" hidden>
+  <h2>On a Mac</h2>
+  <p>You need a Mac with an Apple chip and macOS 26 or later.</p>
+  <ol>
+    <li>Open <b>Rasante-Mac.dmg</b> and drag Rasante to the <b>Applications</b> folder.</li>
+    <li>Open Rasante from Applications. Your Mac will say it couldn't verify the app. Close the alert.<small>This happens because the app hasn't gone through Apple's paid verification. Only go on if you got the file from someone you trust.</small></li>
+    <li>Go to <b>System Settings</b>, then <b>Privacy &amp; Security</b>. Scroll to <b>Security</b> and click <b>Open</b>, then <b>Open Anyway</b>. Enter your Mac password.<small>The button stays there for about an hour. If it's gone, try opening the app again. <a href="https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac">Apple's steps</a></small></li>
+    <li>Allow the <b>microphone</b> and <b>Accessibility</b> when your Mac asks. Accessibility is what lets Rasante click and type.</li>
+    <li>Wait until it says <b>Listening</b>. The first time, your Mac may download speech recognition.</li>
+  </ol>
+
+  <h2>On Windows</h2>
+  <p>You need Windows 11 or an up-to-date Windows 10. This version hasn't been opened on a real PC yet: if something fails, tell us what the screen showed.</p>
+  <ol>
+    <li>Extract <b>Rasante-Windows.zip</b> and open <b>Rasante.exe</b>.<small>Only use the ARM file if your PC has a Snapdragon processor.</small></li>
+    <li>If Windows says it protected your PC, click <b>More info</b>, then <b>Run anyway</b>.<small>If that option isn't there, Smart App Control may be on. It blocks unsigned programs and can't make an exception for one app. In that case, don't turn the protection off just for this test. <a href="https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003">What Microsoft says</a></small></li>
+    <li>Wait for speech recognition to download, until it says <b>Listening</b>. It's up to 800 MB, only once.</li>
+  </ol>
+
+  <h2>Choose the AI</h2>
+  <p>“Open Calculator” works without an account. For bigger requests, sign in to one of these three. You can switch whenever you like.</p>
+  <dl>
+    <div><dt>ChatGPT</dt><dd>Sign in with your account and use the plan you already have. Requests count toward its limit.</dd></div>
+    <div><dt>Gemini</dt><dd>Google gives you a free key with a daily limit, and Rasante shows you how to get it. On the free tier, Google may use what Rasante sends, and people may read it.</dd></div>
+    <div><dt>Claude</dt><dd>Sign in with a Claude Console account. Use is billed there, separate from a Claude subscription.</dd></div>
+  </dl>
+
+  <h2>Make your first request</h2>
+  <p>First switch the language: Ajustes, Preferências, Idioma (Language), English. Then just talk. There's nothing to press.</p>
+  <div class="say">“Open Calculator”<br>“Scroll down”<br>“Click Save”<br>“Put Ana Lima in the name and Recife in the city”</div>
+  <dl>
+    <div><dt>To stop it</dt><dd>Press <b>Esc</b>. Saying “stop” or moving the mouse works too.</dd></div>
+    <div><dt>To turn it off</dt><dd>Click the big switch in Settings, or the Rasante icon at the top of your Mac or near the Windows clock.</dd></div>
+  </dl>
+
+  <h2>What leaves your computer</h2>
+  <dl>
+    <div><dt>Your voice</dt><dd>It never does. It becomes text on your own computer.</dd></div>
+    <div><dt>Text on your screen</dt><dd>It goes to the AI you chose, only when a request needs it. Close anything private before you test.</dd></div>
+    <div><dt>Pictures of your screen</dt><dd>Only if you turn on “See the screen”. The border flashes orange each time.</dd></div>
+  </dl>
+  <p class="note">Rasante asks before it sends, buys or deletes anything. Even so, this is a test version: keep an eye on the screen and don't use it with anything important.</p>
+</main>
+<script>
+const show = language => {
+  document.documentElement.lang = language
+  document.title = language === 'en' ? 'Rasante: start here' : 'Rasante: comece aqui'
+  document.querySelectorAll('body [lang]').forEach(part => { part.hidden = part.lang !== language })
+  document.querySelectorAll('[data-go]').forEach(button => button.setAttribute('aria-pressed', button.dataset.go === language))
+}
+document.querySelectorAll('[data-go]').forEach(button => button.addEventListener('click', () => show(button.dataset.go)))
+show(navigator.language.startsWith('pt') ? 'pt-BR' : 'en')
+</script>
+</body>
+</html>
