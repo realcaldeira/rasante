@@ -117,6 +117,37 @@ Dá para trocar de serviço e de modelo nos Ajustes, quando quiser. No automáti
 | ChatGPT | Login do ChatGPT no navegador, ou chave da API |
 | Gemini | Chave do Google AI Studio |
 
+### Posso usar a minha assinatura?
+
+| Serviço | Usa a assinatura? | De onde sai o uso |
+|---|---|---|
+| ChatGPT | **Sim**, entrando com o login | Do limite do seu plano, junto com o que você já usa no ChatGPT |
+| Claude | **Não direto** | Do saldo do Claude Console. Os planos Max, Ultra e Team incluem créditos mensais para isso |
+| Gemini | **Não** | Da chave do Google AI Studio, que tem uma faixa grátis com limite por dia |
+
+Com uma **chave da API**, o uso nunca sai da assinatura, em qualquer um dos três: é contado à parte. Comandos diretos, como “rola para baixo” e “abre a Calculadora”, não usam a IA e não gastam nada.
+
+**ChatGPT.** Clique em Entrar nos Ajustes e termine no navegador. Se a OpenAI não liberar o plano para a sua conta, o Rasante avisa, e dá para usar uma chave. A OpenAI descreve esse uso do plano para [apps de código aberto que rodam no computador da pessoa](https://developers.openai.com/siwc/token-sharing-open-source); para app de código fechado, a página não diz que pode.
+
+**Claude.** A Anthropic [não permite](https://code.claude.com/docs/en/legal-and-compliance) usar o login do claude.ai em apps de terceiros, por isso o Rasante entra pelo Claude Console. Para gastar os [créditos do seu plano](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers):
+
+1. No navegador, abra o claude.ai em Settings > Billing. No Team, um dono abre Organization settings > Billing.
+2. Em API credits, ligue o plano à mesma organização do Console que você usa no Rasante. Depois, só o suporte consegue trocar.
+3. Nos Ajustes do Rasante, entre com essa organização.
+
+| Plano do Claude | Créditos por mês |
+|---|---|
+| Free, Pro e Enterprise | Não têm |
+| Max | US$ 100 |
+| Ultra | US$ 200 |
+| Team | US$ 20 ou US$ 100 por pessoa, conforme o tipo de assento, até US$ 500 no total |
+
+Os créditos não acumulam de um mês para o outro, e quem assinou agora espera 7 dias para pedir. Se acabarem e não houver outro saldo no Console, os pedidos com IA param até o mês seguinte. Valores conferidos em 25/12/2026.
+
+**Gemini.** Na faixa grátis, o Google pode usar o que o Rasante envia, como o texto da tela, e pessoas podem ler.
+
+### O que já foi testado
+
 Os tempos, acertos e custos desta página foram medidos com o Claude. ChatGPT e Gemini passaram nos testes automáticos, mas ainda não foram usados com uma conta de verdade.
 
 ## Mandar para outras pessoas

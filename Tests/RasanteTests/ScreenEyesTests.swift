@@ -22,6 +22,15 @@ extension ScreenTests {
       #expect(!ScreenEyes.showsPasswords([("com.1password.1password", CGRect(x: 900, y: 0, width: 30, height: 24))]))
     }
 
+    @Test func anotherCopyOfTheAppStaysInThePhoto() {
+      let windows: [ScreenEyes.Listed] = [
+        .init(id: 1, app: "local.rasante", owner: 10, layer: 25), .init(id: 2, app: "local.rasante", owner: 10, layer: 0),
+        .init(id: 3, app: "local.rasante", owner: 20, layer: 3), .init(id: 4, app: "com.1password.1password", owner: 30, layer: 0),
+        .init(id: 5, app: "com.apple.Notes", owner: 40, layer: 0),
+      ]
+      #expect(ScreenEyes.hidden(windows, from: 10) == [1, 4])
+    }
+
     /// Só a janela do próprio teste, que o macOS deixa fotografar sem permissão.
     @Test func photographsAWindowInTheRightSize() async throws {
       let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)

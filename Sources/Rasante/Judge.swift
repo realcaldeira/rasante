@@ -245,7 +245,7 @@ struct ContestTask: Sendable {
     (isStuck, trouble) = (false, nil)
     delivery?.cancel()
     delivery = Task {
-      do { try await write(text) { [weak self] in self?.submit() } }
+      do { try await write(text) { self.submit() } }
       catch { giveUp(for: error as? Typist.Failure ?? .notWritten) }
     }
   }
@@ -289,7 +289,12 @@ struct ContestTask: Sendable {
           if Task.isCancelled { break }
           progress = "\(tool.rawValue) · \(round) · \(index + 1)/\(tasks.count)\n"
           take = tool.take(round, index)
+          let moves = UserInput.mouseMoves
           var result = await judge(task, for: tool)
+          if isAutomatic, !isStuck, Self.wasDisturbed(result.outcome, isDangerous: task.isDangerous, moves: UserInput.mouseMoves &- moves) {
+            print("O mouse se mexeu em “\(task.say)” (\(tool.rawValue)). Refiz uma vez.")
+            result = await judge(task, for: tool)
+          }
           if isStuck { result = await judge(task, for: tool) }
           if isStuck {
             strikes += 1
@@ -465,6 +470,10 @@ struct ContestTask: Sendable {
     }
     if isAutomatic { await prepareTypist(for: tool, app: rival) }
     return rival
+  }
+
+  static func wasDisturbed(_ outcome: Stopwatch.Outcome, isDangerous: Bool, moves: UInt32) -> Bool {
+    outcome == .notDone && !isDangerous && moves > 10
   }
 
   private func canType(to tool: Contestant) -> Bool { tool.bundleIdentifier.map(Access.covers) ?? false }
