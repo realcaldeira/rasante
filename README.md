@@ -1,17 +1,17 @@
 # Rasante
 
-O Rasante controla o computador pela voz, em português. Você fala, e ele abre apps, clica, digita, preenche formulários e faz tarefas de vários passos, sem apertar nenhum botão.
+O Rasante controla o computador pela voz, em português ou em inglês. Você fala, e ele abre apps, clica, digita, preenche formulários e faz tarefas de vários passos, sem apertar nenhum botão.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/demo-parada.webp">
   <img src="docs/images/demo.webp" width="100%" alt="O cursor do Rasante voa até um item de uma lista de compras, com um rastro de luz laranja, e desenha marcas na tela.">
 </picture>
 
-<sub>Filmado sobre uma página inventada.</sub>
+<sub>Filmado sobre uma página inventada, antes do visual novo.</sub>
 
 ## Estado do projeto
 
-- **macOS:** funciona. Foi testado principalmente em telas de teste, com vozes artificiais. Falta uso em aplicativos de verdade.
+- **macOS:** funciona. Foi testado principalmente em telas de teste, com vozes artificiais em português. Faltam uso em aplicativos de verdade e testes com voz em inglês.
 - **Windows:** o código está completo e os testes dele passam no Mac, mas o programa nunca foi aberto num PC.
 
 ## O que dá para falar
@@ -92,7 +92,7 @@ Você precisa de:
 - macOS 26 ou mais novo
 - Xcode com Swift 6.2 ou mais novo
 - um microfone
-- uma conta no [Claude Console](https://platform.claude.com), com créditos, para os pedidos que usam IA
+- uma conta num serviço de IA, para os pedidos que não são comando direto (veja [Escolher a IA](#escolher-a-ia))
 
 ```sh
 git clone https://github.com/realcaldeira/rasante.git
@@ -101,11 +101,33 @@ cd rasante
 open dist/Rasante.app
 ```
 
-Na janela de Ajustes, libere o microfone e o controle dos apps, e clique em **Entrar** para ligar a conta da IA. O app é assinado com um certificado criado no seu Mac, para as permissões continuarem valendo quando você montar uma versão nova.
+Na janela de Ajustes, libere o microfone e o controle dos apps, escolha a IA e ligue a sua conta. O app é assinado com um certificado criado no seu Mac, para as permissões continuarem valendo quando você montar uma versão nova.
 
-<img src="docs/images/ajustes.png" width="420" alt="Janela de Ajustes do Rasante, com a escuta ligada, o microfone, o controle dos apps e a conta da IA prontos.">
+<img src="docs/images/ajustes.png" width="420" alt="Janela de Ajustes do Rasante: um mar com o sol nascendo, a escuta ligada, o microfone e o controle dos apps prontos, e a escolha entre Claude, ChatGPT e Gemini.">
 
 Com o Node.js instalado, `yarn dev` monta, abre e refaz o app a cada arquivo salvo.
+
+## Escolher a IA
+
+Dá para trocar de serviço e de modelo nos Ajustes, quando quiser. No automático, um modelo leve cuida dos pedidos simples, e um mais forte entra quando precisa.
+
+| Serviço | Como entrar |
+|---|---|
+| Claude | Login do Claude Console no navegador, ou chave da API |
+| ChatGPT | Login do ChatGPT no navegador, ou chave da API |
+| Gemini | Chave do Google AI Studio |
+
+Os tempos, acertos e custos desta página foram medidos com o Claude. ChatGPT e Gemini passaram nos testes automáticos, mas ainda não foram usados com uma conta de verdade.
+
+## Mandar para outras pessoas
+
+```sh
+./package.sh          # os dois sistemas
+./package.sh mac      # só o Mac
+./package.sh windows  # só o Windows
+```
+
+Os pacotes saem em `dist/amigos`, com um guia de instalação em português e inglês. O do Mac exige chip Apple e macOS 26. Como o app não tem assinatura paga da Apple nem da Microsoft, os dois sistemas avisam na primeira vez que ele é aberto, e o guia mostra o que fazer.
 
 ## Montar para o Windows
 
@@ -123,7 +145,7 @@ Saem dois programas, sem instalador: `dist/windows/Rasante.exe`, para PCs comuns
 ## Privacidade e segurança
 
 - **A voz não sai do computador.** Ela vira texto ali mesmo.
-- **O texto pode sair.** Quando um pedido precisa de IA, o texto dele e o conteúdo da janela da frente vão para a API da Anthropic. Isso pode incluir conversa por perto, então desligue a escuta quando não estiver usando.
+- **O texto pode sair.** Quando um pedido precisa de IA, o texto dele e o conteúdo da janela da frente vão para o serviço de IA que você escolheu. Isso pode incluir conversa por perto, então desligue a escuta quando não estiver usando.
 - **Foto da tela vem desligada.** Se você ligar, a borda da tela pisca em laranja a cada foto.
 - **Enviar, apagar e pagar esperam o seu "sim".** A trava reconhece esses botões pelo nome, e um botão com nome enganoso pode passar.
 - **As medidas ficam no computador.** São só números, sem o que você disse.
