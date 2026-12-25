@@ -81,7 +81,7 @@ internal sealed class DesktopCopy : IScreenCopier
 
     private static void Need(int result)
     {
-        if (result < 0) throw new COMException("O Windows não copiou a tela.", result);
+        if (result < 0) throw new COMException(Tr("O Windows não copiou a tela.", "Windows didn't copy the screen."), result);
     }
 
     public void Dispose()

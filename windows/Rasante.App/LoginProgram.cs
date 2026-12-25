@@ -21,7 +21,7 @@ internal static class LoginProgram
     /// <summary>Abre o navegador e termina quando a pessoa entra. false se ela desistiu ou algo falhou.</summary>
     public static async Task<bool> SignIn(HttpClient http, CancellationToken cancel = default)
     {
-        var program = Hands.SignIn.ProgramPath ?? await Install(http, cancel);
+        var program = BrowserSignIn.ProgramPath ?? await Install(http, cancel);
         using var process = Process.Start(new ProcessStartInfo(program, ["auth", "login"]) { UseShellExecute = false, CreateNoWindow = true });
         if (process is null) return false;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -35,7 +35,7 @@ internal static class LoginProgram
         return process.ExitCode == 0;
     }
 
-    /// <summary>Na pasta em que SignIn.ProgramPath procura.</summary>
+    /// <summary>Na pasta em que BrowserSignIn.ProgramPath procura.</summary>
     private static async Task<string> Install(HttpClient http, CancellationToken cancel)
     {
         var (name, hash) = RuntimeInformation.OSArchitecture == Architecture.Arm64
@@ -47,7 +47,7 @@ internal static class LoginProgram
         using var response = await http.GetAsync(Release + name, HttpCompletionOption.ResponseHeadersRead, limit.Token);
         response.EnsureSuccessStatusCode();
         var zip = await response.Content.ReadAsByteArrayAsync(limit.Token);
-        if (Convert.ToHexStringLower(SHA256.HashData(zip)) != hash) throw new InvalidDataException("O programa de login veio com defeito.");
+        if (Convert.ToHexStringLower(SHA256.HashData(zip)) != hash) throw new InvalidDataException(Tr("O programa de login veio com defeito.", "The sign-in program arrived damaged."));
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "ant");
         Directory.CreateDirectory(folder);
         var target = Path.Combine(folder, "ant.exe");

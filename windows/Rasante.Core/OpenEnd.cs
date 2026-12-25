@@ -3,7 +3,7 @@ namespace Rasante.Core;
 internal sealed record OpenEnd
 {
     private static readonly HashSet<string> Keepers = ["salvar", "gravar", "guardar", "aplicar", "save", "apply"];
-    private static readonly HashSet<string> Movers = ["continuar", "avancar", "prosseguir", "continue"];
+    private static readonly Worded Movers = new(["continuar", "avancar", "prosseguir", "continue"], ["continuar", "avancar", "prosseguir", "continue", "next", "proceed"]);
     private static readonly HashSet<string> Choices = ["radio", "checkbox", "toggle", "slider", "item"];
     private static readonly HashSet<string> Searches = ["busca", "buscar", "filtrar", "filtro", "find", "pesquisa", "pesquisar", "procurar", "search"];
     private static readonly KeyCombo SaveKeys = KeyCombo.Parse("ctrl+s")!;

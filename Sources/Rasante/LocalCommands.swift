@@ -71,84 +71,78 @@ struct CommandEditor: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Picker("Tipo", selection: $tab) {
-        Text("Rotinas").tag(0)
-        Text("Correções de voz").tag(1)
-      }
-      .labelsHidden().pickerStyle(.segmented).onChange(of: tab) { message = "" }
+      Choice(name: tr("Tipo", "Type"), options: [0, 1], selection: $tab, isWide: true) { Text($0 == 0 ? tr("Rotinas", "Routines") : tr("Correções de voz", "Voice corrections")) }
+        .onChange(of: tab) { message = "" }
       if tab == 0 { routines } else { corrections }
       HStack {
-        Text(message).font(.callout).foregroundStyle(.secondary)
+        Text(message).font(.system(size: 12)).foregroundStyle(Sea.quiet).fixedSize(horizontal: false, vertical: true)
         Spacer()
-        Button("Concluir") { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(tr("Concluir", "Done")) { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(SeaButton())
       }
     }
-    .padding(20).frame(width: 500, height: 480)
+    .font(.system(size: 13))
+    .padding(22).frame(width: 520, height: 520)
+    .modifier(Underwater())
   }
 
-  private var routines: some View {
-    Group {
-      Text("Diga “rotina” e o nome salvo. Revise cada passo antes de aprovar.")
-      TextField("Nome da rotina", text: $name)
-      Text("Um passo por linha. Ex.: Abre o Safari, Janela à esquerda, Clica em Favoritos, Rola para baixo.").font(.callout)
-      TextEditor(text: $commands).frame(height: 92).border(.quaternary).accessibilityLabel("Passos da rotina")
-      HStack {
-        Button("Usar aberturas e rolagens recentes") { commands = library.recent.joined(separator: "\n") }.disabled(library.recent.isEmpty)
-        Spacer()
-        Button("Aprovar e salvar") {
-          let routine = Routine(name: name, commands: commands.components(separatedBy: .newlines))
-          guard library.add(routine, using: parser) else {
-            message = "Use um nome novo e de 1 a 12 passos locais. Não inclua ditado nem atalhos."
-            return
-          }
-          name = ""
-          commands = ""
-          message = "Rotina salva neste Mac."
-        }
-      }
-      List(library.routines, id: \.key) { routine in
-        HStack {
-          VStack(alignment: .leading) {
-            Text(routine.name).bold()
-            Text(routine.commands.joined(separator: " → ")).font(.caption)
-          }
-          Spacer()
-          Button("Remover", role: .destructive) { library.remove(routine) }
-        }
-      }
-    }
-  }
-
-  private var corrections: some View {
-    Group {
-      Text("Escolha um app aberto. Ao ouvir “clica em” e o nome corrigido, o Rasante confere o botão e pergunta antes de agir.")
-      Picker("Aplicativo", selection: $appID) {
-        Text("Escolha…").tag("")
-        ForEach(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }, id: \.processIdentifier) { app in
-          Text(app.localizedName ?? "").tag(app.bundleIdentifier ?? "")
-        }
-      }
-      TextField("Como o Rasante ouviu", text: $heard)
-      TextField("Nome exato do botão", text: $label)
-      Button("Salvar correção") {
-        guard library.add(LabelCorrection(appID: appID, spoken: heard, label: label)) else {
-          message = "Confira o app e os nomes. Não use ações sensíveis nem repita uma correção."
+  @ViewBuilder private var routines: some View {
+    Text(tr("Diga “rotina” e o nome salvo. Revise cada passo antes de aprovar.", "Say “routine” and the saved name. Review each step before you approve it.")).foregroundStyle(Sea.quiet)
+    TextField(tr("Nome da rotina", "Routine name"), text: $name).modifier(SeaField())
+    TextEditor(text: $commands).scrollContentBackground(.hidden).padding(.vertical, 7).frame(height: 96).modifier(SeaField()).accessibilityLabel(tr("Passos da rotina", "Routine steps"))
+    Text(tr("Um passo por linha. Ex.: Abre o Safari, Janela à esquerda, Clica em Favoritos, Rola para baixo.", "One step per line. E.g.: Open Safari, Window left, Click Favorites, Scroll down.")).font(.system(size: 11.5)).foregroundStyle(Sea.quiet)
+    HStack {
+      Button(tr("Usar aberturas e rolagens recentes", "Use recent openings and scrolls")) { commands = library.recent.joined(separator: "\n") }.disabled(library.recent.isEmpty).buttonStyle(SeaButton())
+      Spacer()
+      Button(tr("Aprovar e salvar", "Approve and save")) {
+        let routine = Routine(name: name, commands: commands.components(separatedBy: .newlines))
+        guard library.add(routine, using: parser) else {
+          message = tr("Use um nome novo e de 1 a 12 passos locais. Não inclua ditado nem atalhos.", "Use a new name and 1 to 12 local steps. Leave out dictation and shortcuts.")
           return
         }
-        heard = ""
-        label = ""
-        message = "Correção salva neste Mac."
+        name = ""
+        commands = ""
+        message = tr("Rotina salva neste Mac.", "Routine saved on this Mac.")
       }
-      List(Array(library.corrections.enumerated()), id: \.offset) { _, correction in
-        HStack {
-          VStack(alignment: .leading) {
-            Text("\(correction.spoken) → \(correction.label)")
-            Text(correction.appID).font(.caption)
+      .buttonStyle(SeaButton(weight: .main))
+    }
+    saved(library.routines, empty: tr("Nenhuma rotina salva ainda.", "No saved routines yet."), name: \.name, detail: { $0.commands.joined(separator: ", ") }) { library.remove($0) }
+  }
+
+  @ViewBuilder private var corrections: some View {
+    Text(tr("Escolha um app aberto. Ao ouvir “clica em” e o nome corrigido, o Rasante confere o botão e pergunta antes de agir.", "Choose an open app. When it hears “click” and the corrected name, Rasante checks the button and asks before acting.")).foregroundStyle(Sea.quiet).fixedSize(horizontal: false, vertical: true)
+    let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
+    Pick(name: tr("Aplicativo", "App"), detail: nil, value: apps.first { $0.bundleIdentifier == appID }?.localizedName ?? tr("Escolha…", "Choose…")) {
+      Picker(tr("Aplicativo", "App"), selection: $appID) { ForEach(apps, id: \.processIdentifier) { app in Text(app.localizedName ?? "").tag(app.bundleIdentifier ?? "") } }.pickerStyle(.inline).labelsHidden()
+    }
+    TextField(tr("Como o Rasante ouviu", "What Rasante heard"), text: $heard).modifier(SeaField())
+    TextField(tr("Nome exato do botão", "Exact button name"), text: $label).modifier(SeaField())
+    Button(tr("Salvar correção", "Save correction")) {
+      guard library.add(LabelCorrection(appID: appID, spoken: heard, label: label)) else {
+        message = tr("Confira o app e os nomes. Não use ações sensíveis nem repita uma correção.", "Check the app and the names. Don't use sensitive actions or repeat a correction.")
+        return
+      }
+      heard = ""
+      label = ""
+      message = tr("Correção salva neste Mac.", "Correction saved on this Mac.")
+    }
+    .buttonStyle(SeaButton(weight: .main))
+    .frame(maxWidth: .infinity, alignment: .trailing)
+    saved(library.corrections, empty: tr("Nenhuma correção salva ainda.", "No saved corrections yet."), name: { tr("“\($0.spoken)” vira “\($0.label)”", "“\($0.spoken)” becomes “\($0.label)”") }, detail: \.appID) { library.remove($0) }
+  }
+
+  private func saved<Item>(_ items: [Item], empty: String, name: @escaping (Item) -> String, detail: @escaping (Item) -> String, remove: @escaping (Item) -> Void) -> some View {
+    ScrollView {
+      if items.isEmpty { Text(empty).foregroundStyle(Sea.quiet).frame(maxWidth: .infinity).padding(.top, 26) }
+      Rows {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+          HStack {
+            Name(name(item), detail(item))
+            Spacer()
+            Button(tr("Remover", "Remove"), role: .destructive) { remove(item) }.buttonStyle(SeaButton())
           }
-          Spacer()
-          Button("Remover", role: .destructive) { library.remove(correction) }
         }
       }
     }
+    .frame(maxHeight: .infinity)
   }
 }

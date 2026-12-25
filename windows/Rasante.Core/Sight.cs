@@ -5,8 +5,8 @@ public enum SightRefusal { Passwords, Failed }
 /// <summary>Por que não dá para olhar a tela agora. A mensagem aparece para a pessoa.</summary>
 public sealed class SightRefusedException(SightRefusal reason) : Exception(reason switch
 {
-    SightRefusal.Passwords => "Há um app de senhas à vista, e assim eu não olho a tela. Esconda ele e peça de novo.",
-    _ => "Não consegui ver a tela agora. Peça de novo.",
+    SightRefusal.Passwords => Tr("Há um app de senhas à vista, e assim eu não olho a tela. Esconda ele e peça de novo.", "A password app is showing, so I won't look at the screen. Hide it and ask again."),
+    _ => Tr("Não consegui ver a tela agora. Peça de novo.", "I couldn't see the screen just now. Ask again."),
 })
 {
     public SightRefusal Reason { get; } = reason;
@@ -65,6 +65,8 @@ public sealed class ScreenPhoto(byte[] jpeg, int width, int height, Area frame, 
     public Area Frame { get; } = frame;
     public bool IsCloseUp { get; } = isCloseUp;
     public bool ShowsMouse { get; } = showsMouse;
+
+    internal ScreenPhoto InThousandths => new(Jpeg, 1000, 1000, Frame, grays, IsCloseUp, ShowsMouse);
 
     /// <summary>O tamanho da foto para uma tela deste tamanho, medida como a pessoa a vê, sem contar o aumento que ela escolheu.</summary>
     public static (int Width, int Height) SizeFor(double width, double height)
@@ -136,41 +138,50 @@ public sealed partial class ReflexParser
     });
 
     /// <summary>"O que diz esse gráfico" é uma pergunta. "Diz que a blusa é azul" é um texto para escrever.</summary>
-    private static bool IsQuestion(string[] said) => said is ["que", ..] or ["o" or "para" or "por", "que", ..];
+    private static bool IsQuestion(string[] said) => IsEnglish ? said is ["what" or "whats" or "which", ..] : said is ["que", ..] or ["o" or "para" or "por", "que", ..];
 
     /// <summary>Se a frase aponta para algo com o mouse, como em "o que é isso aqui".</summary>
     internal bool PointsWithMouse(Heard heard) =>
         heard.Readings.Any(reading => Words(reading.Text) is var said && said.Any(HereWords.Contains) && (IsQuestion(said) || !IsDictation(said)));
 
     /// <summary>"Esta" fica de fora: quase sempre é "está".</summary>
-    private static readonly HashSet<string> HereWords =
-    [
-        "aqui", "isso", "isto", "esse", "essa", "este", "nesse", "nessa", "neste", "nesta", "disso", "disto", "desse", "dessa", "deste", "desta",
-    ];
+    private static readonly Worded HereWords = new(
+        ["aqui", "isso", "isto", "esse", "essa", "este", "nesse", "nessa", "neste", "nesta", "disso", "disto", "desse", "dessa", "deste", "desta"],
+        ["here", "this", "that", "these", "those"]);
     /// <summary>Arrastar, desenhar e ensinar pedem um lugar na foto.</summary>
-    private static readonly HashSet<string> PlaceWords =
+    private static readonly Worded PlaceWords = new(
     [
         "arrasta", "arraste", "arrastar", "desenha", "desenhe", "desenhar", "rabisca", "rabisque", "circula", "circule", "circular", "contorna", "contorne",
         "sublinha", "sublinhe", "risca", "risque", "ensina", "ensine", "ensinar",
-    ];
-    private static readonly HashSet<string> MovingWords =
+    ],
     [
-        "video", "filme", "animacao", "jogo", "andando", "mexendo", "movendo", "girando", "piscando", "correndo", "passando", "acontecendo", "miuda", "miudo", "letrinha", "letrinhas",
-    ];
-    private static readonly HashSet<string> LookingWords =
+        "drag", "draw", "sketch", "doodle", "circle", "outline", "underline", "teach",
+    ]);
+    private static readonly Worded MovingWords = new(
+        ["video", "filme", "animacao", "jogo", "andando", "mexendo", "movendo", "girando", "piscando", "correndo", "passando", "acontecendo", "miuda", "miudo", "letrinha", "letrinhas"],
+        ["video", "movie", "animation", "game", "walking", "moving", "spinning", "blinking", "running", "passing", "happening", "tiny", "playing"]);
+    private static readonly Worded LookingWords = new(
     [
         "mostra", "mostre", "acha", "ache", "encontra", "encontre", "pega", "pegue", "joga", "jogue", "qual", "quais", "quanto", "quantos", "quantas",
         "onde", "cade", "que", "quem", "como", "ve", "veja", "olha", "olhe", "le", "leia",
-    ];
+    ],
+    [
+        "show", "find", "locate", "get", "grab", "which", "what", "how", "where", "who", "see", "look", "read", "is", "are", "does",
+    ]);
     /// <summary>"Rosa" fica de fora: quase sempre é nome de gente.</summary>
-    private static readonly HashSet<string> VisualWords =
+    private static readonly Worded VisualWords = new(
     [
         "azul", "azuis", "vermelho", "vermelha", "vermelhos", "vermelhas", "verde", "verdes", "amarelo", "amarela", "amarelos", "amarelas",
         "laranja", "roxo", "roxa", "preto", "preta", "branco", "branca", "cinza", "marrom", "colorido", "colorida", "cor", "cores",
         "circulo", "circulos", "bolinha", "bolinhas", "bola", "quadrado", "quadrados", "quadradinho", "triangulo", "retangulo", "estrela", "estrelinha",
         "seta", "setinha", "coracao", "coracaozinho", "engrenagem", "lupa", "sininho", "desenho", "figura", "imagem", "imagens", "foto", "fotos",
         "icone", "icones", "simbolo", "logo", "logotipo", "grafico", "graficos", "mapa", "tela", "aparece", "aparecendo", "vendo",
-    ];
+    ],
+    [
+        "blue", "red", "green", "yellow", "orange", "purple", "black", "white", "gray", "grey", "brown", "pink", "colorful", "colored", "color", "colors", "colour", "circle", "circles",
+        "dot", "dots", "ball", "square", "squares", "triangle", "rectangle", "star", "arrow", "heart", "gear", "cog", "magnifier", "magnifying", "bell", "drawing", "figure", "image",
+        "images", "picture", "pictures", "photo", "photos", "icon", "icons", "symbol", "logo", "chart", "charts", "graph", "graphs", "map", "screen", "appears", "showing", "seeing",
+    ]);
 }
 
 internal static class Showing
@@ -179,12 +190,16 @@ internal static class Showing
     internal static bool IsAboutShowing(this BrainRequest request) => request.Photos.Count > 0 || request.Pointer is not null
         || new[] { request.Utterance, request.OtherReading, request.Pending?.Request }.OfType<string>().Concat(request.Later).Any(SpeaksOfShowing);
 
-    internal static bool SpeaksOfShowing(string text) => Words(text) is var said && (said.Any(ShowingWords.Contains) || said is ["quando", ..] or ["assim", "que", ..]);
+    internal static bool SpeaksOfShowing(string text) => Words(text) is var said && (said.Any(ShowingWords.Contains) || (IsEnglish ? said is ["when" or "whenever" or "once", ..] or ["as", "soon", "as", ..] : said is ["quando", ..] or ["assim", "que", ..]));
 
-    private static readonly HashSet<string> ShowingWords =
+    private static readonly Worded ShowingWords = new(
     [
         "mostra", "mostre", "mostrar", "ensina", "ensine", "ensinar", "guia", "guie", "passo", "explica", "explique", "aponta", "aponte", "destaca", "destaque",
         "desenha", "desenhe", "desenhar", "desenho", "desenhos", "rabisca", "rabisque", "circula", "circule", "contorna", "contorne", "sublinha", "sublinhe", "risca", "risque",
         "seta", "setas", "avisa", "avise", "avisar", "chama", "chame", "vigia", "vigie", "olho", "aproxima", "aproxime",
-    ];
+    ],
+    [
+        "show", "showing", "teach", "guide", "step", "steps", "explain", "point", "highlight", "draw", "drawing", "drawings", "sketch", "circle", "outline", "underline", "arrow", "arrows",
+        "notify", "warn", "alert", "call", "watch", "tell", "zoom", "remind",
+    ]);
 }

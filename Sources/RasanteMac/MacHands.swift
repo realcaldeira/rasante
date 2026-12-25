@@ -8,15 +8,15 @@ public enum HandsError: LocalizedError {
 
   public var errorDescription: String? {
     switch self {
-    case .noPermission: "Falta a permissão de Acessibilidade em Ajustes do Sistema › Privacidade e Segurança."
-    case .appNotAllowed(let name): "O macOS ainda não me deixa mexer no \(name). Libere em Ajustes do Sistema › Privacidade e Segurança › Acessibilidade."
-    case .noWindow: "Não há janela em uso."
-    case .unknownApp(let name): "Não achei o app \(name)."
-    case .unknownKey(let key): "Não conheço a tecla \(key)."
-    case .nothingDrawn: "Não há nada desenhado na tela."
-    case .covered: "O elemento está coberto por outra janela."
-    case .appDidNotOpen(let name): "O app \(name) não abriu a tempo."
-    case .frontChanged: "A janela da frente mudou, e eu parei de clicar."
+    case .noPermission: tr("Falta a permissão de Acessibilidade em Ajustes do Sistema › Privacidade e Segurança.", "Accessibility permission is missing in System Settings › Privacy & Security.")
+    case .appNotAllowed(let name): tr("O macOS ainda não me deixa mexer no \(name). Libere em Ajustes do Sistema › Privacidade e Segurança › Acessibilidade.", "macOS doesn't let me control \(name) yet. Allow it in System Settings › Privacy & Security › Accessibility.")
+    case .noWindow: tr("Não há janela em uso.", "There's no window in use.")
+    case .unknownApp(let name): tr("Não achei o app \(name).", "I couldn't find the app \(name).")
+    case .unknownKey(let key): tr("Não conheço a tecla \(key).", "I don't know the key \(key).")
+    case .nothingDrawn: tr("Não há nada desenhado na tela.", "Nothing is drawn on the screen.")
+    case .covered: tr("O elemento está coberto por outra janela.", "That item is covered by another window.")
+    case .appDidNotOpen(let name): tr("O app \(name) não abriu a tempo.", "\(name) didn't open in time.")
+    case .frontChanged: tr("A janela da frente mudou, e eu parei de clicar.", "The front window changed, so I stopped clicking.")
     }
   }
 }

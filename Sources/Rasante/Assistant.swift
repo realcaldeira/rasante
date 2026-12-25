@@ -17,7 +17,7 @@ import RasanteMac
   private let guide = Guide()
   private let board = Board()
   private let input = UserInput()
-  private let signIn = BrowserSignIn(route: Route())
+  private let accounts = Accounts(route: Route())
   private let apps = InstalledApps()
   private lazy var parser = ReflexParser(installedApps: apps.names)
   /// O que estava escrito na tela quando você começou a falar.
@@ -30,7 +30,7 @@ import RasanteMac
     await bubble.avoid(point)
     if Preferences.showsCursor { await guide.point(at: point) }
   }, canvas: board, sight: Sight(isOn: { Preferences.seesScreen }, turnOn: { Preferences.openEyes() }))
-  private lazy var conversation = Conversation(parser: parser, hands: hands, brain: signIn.brain, display: bubble)
+  private lazy var conversation = Conversation(parser: parser, hands: hands, brain: ChosenBrain { [accounts] in accounts.brain(for: Preferences.choice) }, display: bubble)
 
   /// A escuta que está de pé. nil com o botão desligado.
   private var hearing: Task<Void, Never>? {
@@ -39,7 +39,12 @@ import RasanteMac
       settings.isOn = hearing != nil
     }
   }
-  private var microphone: Microphone.State? { didSet { settings.microphone = microphone } }
+  private var microphone: Microphone.State? {
+    didSet {
+      settings.microphone = microphone
+      settings.voiceDownload = nil
+    }
+  }
   private var hasHeardVoice = false
   /// A legenda que não coube na tela e está no topo.
   private var barCaption: Caption? {
@@ -58,7 +63,8 @@ import RasanteMac
       showState()
     }
   }
-  private let stopWatchingItem = NSMenuItem(title: "Parar de olhar a tela", action: #selector(stopWatching), keyEquivalent: "")
+  private lazy var models = ModelMenu(settings: settings) { [weak self] in self?.showSettings() }
+  private let stopWatchingItem = NSMenuItem(title: "", action: #selector(stopWatching), keyEquivalent: "")
   private let heardFile: FileHandle? = {
     let arguments = CommandLine.arguments
     guard let flag = arguments.firstIndex(of: "--heard"), arguments.indices.contains(flag + 1) else { return nil }
@@ -76,11 +82,14 @@ import RasanteMac
   /// Quem abre o app espera ver algo. Junto com o Mac, ou durante um teste, a janela só atrapalharia.
   static func showsSettings(arguments: [String], isLoginItem: Bool) -> Bool { arguments.isEmpty && !isLoginItem }
 
+  static func isOutOfPlace(_ path: String) -> Bool { path.contains("/AppTranslocation/") || path.hasPrefix("/Volumes/") }
+
   /// O menu do ícone no Dock.
   func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
     let menu = NSMenu()
-    menu.addItem(withTitle: settings.isOn ? "Desligar a escuta" : "Ligar a escuta", action: #selector(toggleListening), keyEquivalent: "").target = self
-    menu.addItem(withTitle: "Ajustes…", action: #selector(showSettings), keyEquivalent: "").target = self
+    menu.addItem(withTitle: settings.isOn ? tr("Desligar a escuta", "Turn listening off") : tr("Ligar a escuta", "Turn listening on"), action: #selector(toggleListening), keyEquivalent: "").target = self
+    menu.addItem(models.item())
+    menu.addItem(withTitle: tr("Ajustes…", "Settings…"), action: #selector(showSettings), keyEquivalent: "").target = self
     return menu
   }
 
@@ -96,6 +105,7 @@ import RasanteMac
     NSApp.delegate = self
     NSApp.setActivationPolicy(.regular)
     Preferences.register()
+    Language.current = Preferences.language
     buildMenu()
     bubble.showsCaptions = { Preferences.showsCaptions }
     bubble.readTexts = { await ScreenText.read() }
@@ -110,10 +120,14 @@ import RasanteMac
     board.onDraw = { [guide] in if Preferences.showsCursor { guide.trace($0, during: $1) } }
     bubble.onBar = { [weak self] in self?.barCaption = $0 }
     settings.onSwitch = { [weak self] in self?.setListening($0) }
-    settings.onEditKey = { [weak self] in self?.editKey() }
-    settings.signIn = { [weak self] in await self?.signInWithBrowser() }
-    settings.readAccount = { [signIn] in await signIn.credential() }
+    settings.onChoose = { [weak self] in self?.use($0) }
+    settings.onSpeak = { [weak self] in self?.speak($0) }
+    settings.signIn = { [weak self] in await self?.enter($0) }
+    settings.signOut = { [weak self] in await self?.leave($0) }
+    settings.saveKey = { KeyVault.save($0, for: $1) }
+    settings.readAccount = { [accounts] in await accounts.credential(for: $0) }
     settings.refresh()
+    settings.refreshAccount()
     Task { await followVoice() }
     listener.onVoice = { [weak self] in self?.voiceBegan() }
     listener.onPreview = { [conversation] in conversation.preview($0) }
@@ -140,6 +154,7 @@ import RasanteMac
     Task { await startInputOnceTrusted() }
     if Preferences.listens { startListening() }
     if showsSettings || Access.current != .allApps { showSettings() }
+    if Self.isOutOfPlace(Bundle.main.bundlePath) { bubble.show(tr("Arraste o Rasante para a pasta Aplicativos e abra de lá. Assim o macOS guarda as permissões.", "Drag Rasante to the Applications folder and open it from there, so macOS keeps its permissions."), hidingAfter: .seconds(15)) }
   }
 
   private func watchMouse() { input.isWatchingMouse = true }
@@ -184,7 +199,7 @@ import RasanteMac
     if isOn { return startListening() }
     stopListening()
     interrupt()
-    bubble.show("Escuta desligada.", hidingAfter: .seconds(1))
+    bubble.show(tr("Escuta desligada.", "Listening is off."), hidingAfter: .seconds(1))
   }
 
   @objc private func showSettings() { settingsWindow.present() }
@@ -194,7 +209,9 @@ import RasanteMac
     hearing = Task {
       do {
         guard await AVCaptureDevice.requestAccess(for: .audio) else { throw SpeechError.microphoneNotAllowed }
-        let format = try await Recording.prepare()
+        let format = try await Recording.prepare { share in
+          Task { @MainActor in self.downloading(share) }
+        }
         try Task.checkCancellation()
         listener.start()
         await Microphone().listen(in: format, onState: { state in
@@ -210,6 +227,13 @@ import RasanteMac
       }
     }
     showState()
+  }
+
+  private func downloading(_ share: Double) {
+    guard hearing != nil, microphone == nil else { return }
+    let isNew = settings.voiceDownload == nil
+    settings.voiceDownload = share
+    if isNew { showState() }
   }
 
   private func stopListening() {
@@ -231,12 +255,12 @@ import RasanteMac
       conversation.forget()
     }
     switch state {
-    case .opening: bubble.show("Abrindo o microfone…", hidingAfter: .seconds(5))
+    case .opening: bubble.show(tr("Abrindo o microfone…", "Opening the microphone…"), hidingAfter: .seconds(5))
     case .hearing:
-      bubble.show("Pode falar.", hidingAfter: .seconds(2))
+      bubble.show(tr("Pode falar.", "Go ahead, I'm listening."), hidingAfter: .seconds(2))
       Task { await hintIfMuted() }
-    case .missing: bubble.show("Sem microfone. Ligue o fone e eu começo a ouvir.", hidingAfter: .seconds(6))
-    case .silent: bubble.show("O microfone abriu, mas não manda som. Desligue e ligue o fone.", hidingAfter: .seconds(8))
+    case .missing: bubble.show(tr("Sem microfone. Ligue o fone e eu começo a ouvir.", "No microphone. Turn on your headset and I'll start listening."), hidingAfter: .seconds(6))
+    case .silent: bubble.show(tr("O microfone abriu, mas não manda som. Desligue e ligue o fone.", "The microphone opened but sends no sound. Turn your headset off and on."), hidingAfter: .seconds(8))
     }
   }
 
@@ -244,7 +268,7 @@ import RasanteMac
   private func hintIfMuted() async {
     try? await Task.sleep(for: .seconds(10))
     guard microphone == .hearing, !hasHeardVoice else { return }
-    bubble.show("Ainda não ouvi a sua voz. Veja se o microfone está no mudo.", hidingAfter: .seconds(6))
+    bubble.show(tr("Ainda não ouvi a sua voz. Veja se o microfone está no mudo.", "I haven't heard your voice yet. Check if the microphone is muted."), hidingAfter: .seconds(6))
   }
 
   private func voiceBegan() {
@@ -269,7 +293,7 @@ import RasanteMac
 
   private func askToRepeat() {
     conversation.forget()
-    bubble.show("Perdi o começo da frase. Pode repetir.", hidingAfter: .seconds(4))
+    bubble.show(tr("Perdi o começo da frase. Pode repetir.", "I missed the start of that. Please say it again."), hidingAfter: .seconds(4))
     Self.log.notice("frase sem o começo")
   }
 
@@ -286,8 +310,9 @@ import RasanteMac
     readLabels()
     if let readyAt, .now - readyAt < .seconds(30) { return }
     readyAt = .now
-    Task { await ClaudeBrain.warmUp() }
-    Task { [signIn] in _ = await signIn.credential() }
+    let provider = settings.choice.provider
+    Task { await ModelBrain.warmUp(provider) }
+    Task { [accounts] in _ = await accounts.credential(for: provider) }
   }
 
   @objc private func askInWriting() {
@@ -298,7 +323,7 @@ import RasanteMac
     }
     getReady()
     Task {
-      if let request = await bubble.readRequest("O que você quer fazer?"), !request.isEmpty { conversation.wrote(request) }
+      if let request = await bubble.readRequest(tr("O que você quer fazer?", "What do you want to do?")), !request.isEmpty { conversation.wrote(request) }
     }
   }
 
@@ -308,8 +333,8 @@ import RasanteMac
   private func showState() {
     let isOn = settings.isOn
     showBadge(isOn || barCaption != nil ? badge(bars: 0) : Badge.off)
-    let eye = watched.isEmpty ? "" : " De olho: \(watched.joined(separator: "; "))."
-    statusItem.button?.toolTip = "\(settings.headline).\(eye) Clique para \(isOn ? "desligar" : "ligar") a escuta."
+    let eye = watched.isEmpty ? "" : tr(" De olho: \(watched.joined(separator: "; ")).", " Watching: \(watched.joined(separator: "; ")).")
+    statusItem.button?.toolTip = tr("\(settings.headline).\(eye) Clique para \(isOn ? "desligar" : "ligar") a escuta.", "\(settings.headline).\(eye) Click to turn listening \(isOn ? "off" : "on").")
     statusItem.button?.setAccessibilityLabel("Rasante: \(settings.headline).\(eye)")
   }
 
@@ -339,42 +364,67 @@ import RasanteMac
     statusItem.button?.target = self
     statusItem.button?.action = #selector(pressStatusItem)
     statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    fillMenus()
+  }
+
+  private func fillMenus() {
     showState()
-    menu.addItem(withTitle: "Escrever um pedido…", action: #selector(askInWriting), keyEquivalent: "").target = self
-    menu.addItem(withTitle: "Ajustes…", action: #selector(showSettings), keyEquivalent: ",").target = self
+    menu.removeAllItems()
+    menu.addItem(withTitle: tr("Escrever um pedido…", "Type a request…"), action: #selector(askInWriting), keyEquivalent: "").target = self
+    menu.addItem(models.item())
+    menu.addItem(withTitle: tr("Ajustes…", "Settings…"), action: #selector(showSettings), keyEquivalent: ",").target = self
     stopWatchingItem.target = self
-    stopWatchingItem.isHidden = true
+    stopWatchingItem.title = tr("Parar de olhar a tela", "Stop watching the screen")
+    stopWatchingItem.isHidden = watched.isEmpty
     menu.addItem(stopWatchingItem)
     menu.addItem(.separator())
-    menu.addItem(withTitle: "Sair", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    menu.addItem(withTitle: tr("Sair", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
     NSApp.mainMenu = MainMenu.make(settings: #selector(showSettings), target: self)
   }
 
-  private func signInWithBrowser() async {
-    do {
-      let isIn = try await LoginProgram.signIn()
-      bubble.show(isIn ? "Pronto, você entrou." : "O login não terminou. Pode tentar de novo.", hidingAfter: .seconds(4))
-    } catch {
-      bubble.show("Não consegui abrir o login. Confira a internet e tente de novo.", hidingAfter: .seconds(6))
+  private func speak(_ language: Language) {
+    Preferences.language = language
+    Language.current = language
+    interrupt()
+    fillMenus()
+    settingsWindow.languageChanged()
+    if hearing != nil {
+      stopListening()
+      startListening()
     }
   }
 
-  private func editKey() {
-    let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-    let alert = NSAlert()
-    alert.messageText = "Chave da API da Anthropic"
-    alert.informativeText = "Só é preciso se você não usa o login do navegador. Fica guardada nas Chaves do macOS."
-    alert.accessoryView = field
-    alert.addButton(withTitle: "Salvar")
-    alert.addButton(withTitle: "Cancelar")
-    NSApp.activate()
-    alert.window.initialFirstResponder = field
-    guard alert.runModal() == .alertFirstButtonReturn else { return }
-    let key = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !key.isEmpty else { return }
-    let isSaved = KeyVault.save(key)
-    settings.refreshAccount()
-    bubble.show(isSaved ? "Chave salva." : "Não consegui salvar a chave.", hidingAfter: .seconds(3))
+  private func use(_ choice: ModelChoice) {
+    Preferences.choice = choice
+    readyAt = nil
+    if settings.account != .none { bubble.show(tr("Agora eu uso o \(choice.name).", "I'm using \(choice.name) now."), hidingAfter: .seconds(3)) }
+  }
+
+  private func enter(_ provider: Provider) async {
+    var problem: String?
+    do {
+      switch provider {
+      case .claude: if try await !LoginProgram.signIn() { problem = tr("O login não terminou. Pode tentar de novo.", "The sign-in didn't finish. You can try again.") }
+      case .chatGPT:
+        try await accounts.chatGPT.signIn { page in Task { @MainActor in NSWorkspace.shared.open(page) } }
+        KeyVault.remove(.chatGPT)
+      case .gemini: return
+      }
+    } catch let error as ChatGPTSignIn.Problem {
+      problem = error.errorDescription
+    } catch {
+      problem = tr("Não consegui abrir o login. Confira a internet e tente de novo.", "I couldn't open the sign-in. Check your internet and try again.")
+    }
+    if Task.isCancelled { return }
+    bubble.show(problem ?? tr("Pronto, você entrou.", "Done, you're signed in."), hidingAfter: .seconds(problem == nil ? 4 : 6))
+    if problem == nil { showSettings() }
+  }
+
+  private func leave(_ provider: Provider) async {
+    if KeyVault.read(provider) != nil { return KeyVault.remove(provider) }
+    guard provider == .chatGPT else { return }
+    let isOver = await accounts.chatGPT.signOut()
+    bubble.show(isOver ? tr("Pronto, você saiu do ChatGPT.", "Done, you're signed out of ChatGPT.") : tr("Você saiu, mas não consegui avisar o ChatGPT. Desconecte o Rasante nos ajustes dele.", "You're signed out, but I couldn't tell ChatGPT. Disconnect Rasante in its settings."), hidingAfter: .seconds(isOver ? 3 : 8))
   }
 }

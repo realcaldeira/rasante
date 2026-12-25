@@ -8,8 +8,11 @@ namespace Rasante.Hands;
 /// <summary>Lê a janela em uso, clica, digita, rola e abre apps.</summary>
 public sealed class WindowsHands : IHands
 {
-    private const string Covered = "O elemento está coberto por outra janela.", NothingDrawn = "Não há nada desenhado na tela.", Disabled = "Esse item está desativado.";
-    private const string NotPlaced = "Não consegui mudar a janela de lugar.", FrontChanged = "A janela da frente mudou, e eu parei de clicar.";
+    private static string Covered => Tr("O elemento está coberto por outra janela.", "That item is covered by another window.");
+    private static string NothingDrawn => Tr("Não há nada desenhado na tela.", "Nothing is drawn on the screen.");
+    private static string Disabled => Tr("Esse item está desativado.", "That item is disabled.");
+    private static string NotPlaced => Tr("Não consegui mudar a janela de lugar.", "I couldn't move the window.");
+    private static string FrontChanged => Tr("A janela da frente mudou, e eu parei de clicar.", "The front window changed, so I stopped clicking.");
 
     /// <summary>Quanto o Chrome pode levar para montar a página.</summary>
     private static readonly TimeSpan PageLimit = TimeSpan.FromSeconds(1.5);
@@ -309,7 +312,7 @@ public sealed class WindowsHands : IHands
                 await RefuseSecureField(cancel).ConfigureAwait(false);
                 await InputEvents.Type(text, cancel).ConfigureAwait(false);
                 break;
-            case HandAction.Key(var keys): InputEvents.Press(KeyCombo.Parse(keys) ?? throw new HandsException($"Não conheço a tecla {keys}.")); break;
+            case HandAction.Key(var keys): InputEvents.Press(KeyCombo.Parse(keys) ?? throw new HandsException(Tr($"Não conheço a tecla {keys}.", $"I don't know the key {keys}."))); break;
             case HandAction.Scroll(var direction):
                 await Show(SpotFor(direction, app.Handle).Place ?? Desktop.Frame(app.Handle).Center(), cancel).ConfigureAwait(false);
                 InputEvents.Scroll(direction, SpotFor(direction, app.Handle));
@@ -374,21 +377,21 @@ public sealed class WindowsHands : IHands
         // Fora da thread da interface, que não pode esperar por outro app.
         try { return await Task.Run(work, cancel).ConfigureAwait(false); }
         catch (Exception error) when (error is OperationCanceledException or HandsException or ElementGoneException or SecureFieldRefusedException or SightRefusedException or ChaseStoppedException) { throw; }
-        catch (TimeoutException) { throw new HandsException("O app da frente não está respondendo."); }
+        catch (TimeoutException) { throw new HandsException(Tr("O app da frente não está respondendo.", "The front app isn't responding.")); }
         catch (Exception error) when (error.HResult == Automation.NotAvailable) { throw new ElementGoneException(); }
         catch (Exception error)
         {
             Log.Sink?.Invoke("mãos", $"erro inesperado: {error.GetType().Name} 0x{error.HResult:X8}");
-            throw new HandsException("O Windows não deixou fazer isso agora.");
+            throw new HandsException(Tr("O Windows não deixou fazer isso agora.", "Windows didn't let me do that just now."));
         }
     }
 
-    private static HandsException NoWindow() => new("Não há janela em uso.");
+    private static HandsException NoWindow() => new(Tr("Não há janela em uso.", "There's no window in use."));
 
     private void RequireAccess(AppWindow app)
     {
         if (AppInUse.IsAboveUs(app))
-            throw new HandsException($"O {NameOf(app)} está aberto como administrador, e o Windows não me deixa mexer nele. Feche e abra do jeito normal.");
+            throw new HandsException(Tr($"O {NameOf(app)} está aberto como administrador, e o Windows não me deixa mexer nele. Feche e abra do jeito normal.", $"{NameOf(app)} is running as administrator, and Windows won't let me control it. Close it and open it the usual way."));
     }
 
     /// <summary>O nome do menu Iniciar para quem veio num pacote; senão, o que o fabricante pôs no programa.</summary>
@@ -399,7 +402,7 @@ public sealed class WindowsHands : IHands
     private async Task Open(string name, CancellationToken cancel)
     {
         // A lista é de quando o Rasante abriu. Um app instalado depois só aparece numa nova.
-        var app = apps.Find(name) ?? new InstalledApps().Find(name) ?? throw new HandsException($"Não achei o app {name}.");
+        var app = apps.Find(name) ?? new InstalledApps().Find(name) ?? throw new HandsException(Tr($"Não achei o app {name}.", $"I couldn't find the app {name}."));
         await AppLauncher.Open(app, cancel).ConfigureAwait(false);
         openedAt = Stopwatch.GetTimestamp();
         // Sem esperar: é só para o app começar a montar a árvore dele.

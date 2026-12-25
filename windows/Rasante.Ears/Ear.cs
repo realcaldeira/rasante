@@ -23,31 +23,47 @@ public sealed class Ear : IEar, IDisposable
     private static readonly float[] Before = new float[SampleRate * 3 / 10];
     private static readonly float[] After = new float[SampleRate * 2 / 10];
 
+    private static readonly Reading Unheard = new("", 0);
+
+    private readonly string folder;
     private readonly Model sentence;
-    private readonly Model dictation;
+    private volatile Model? dictation;
 
     /// <summary>Leva alguns segundos: lê os modelos do disco.</summary>
     public Ear(string folder)
     {
-        var cores = Environment.ProcessorCount;
-        var small = Task.Run(() => new Model(Path.Combine(folder, SpeechModels.Small), Math.Clamp(cores / 4, 1, 2)));
-        sentence = new(Path.Combine(folder, SpeechModels.Large), Math.Clamp(cores / 2, 1, 4));
-        dictation = small.GetAwaiter().GetResult();
+        this.folder = folder;
+        var small = Task.Run(OpenDictation);
+        sentence = new(Path.Combine(folder, SpeechModels.Large), Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
+        small.GetAwaiter().GetResult();
         // A primeira leitura é bem mais lenta que as outras: que não seja a de um pedido seu.
         Listen(new float[SampleRate]);
+    }
+
+    public void Prepare()
+    {
+        if (OpenDictation()) Listen(new float[SampleRate]);
+    }
+
+    private bool OpenDictation()
+    {
+        if (IsEnglish || dictation is not null) return false;
+        dictation = new(Path.Combine(folder, SpeechModels.Small), Math.Clamp(Environment.ProcessorCount / 4, 1, 2));
+        return true;
     }
 
     public Heard Listen(float[] sound)
     {
         float[] padded = [.. Before, .. sound, .. After];
-        var small = Task.Run(() => dictation.Read(padded));
+        if (IsEnglish || dictation is not { } brief) return new(Unheard, sentence.Read(padded));
+        var small = Task.Run(() => brief.Read(padded));
         return new(sentence.Read(padded), small.GetAwaiter().GetResult());
     }
 
     public void Dispose()
     {
         sentence.Dispose();
-        dictation.Dispose();
+        dictation?.Dispose();
     }
 
     private sealed class Model : IDisposable
@@ -68,7 +84,7 @@ public sealed class Ear : IEar, IDisposable
             recognizer = new(config);
             // A biblioteca não reclama de um modelo que não abriu, e a primeira leitura derrubaria o programa inteiro.
             using var stream = recognizer.CreateStream();
-            if (stream.Handle == IntPtr.Zero) throw new IOException("Um modelo de voz não abriu.");
+            if (stream.Handle == IntPtr.Zero) throw new IOException(Tr("Um modelo de voz não abriu.", "A speech model didn't open."));
         }
 
         public Reading Read(float[] sound)

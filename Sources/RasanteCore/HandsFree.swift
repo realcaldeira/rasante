@@ -141,38 +141,46 @@ public struct PauseDetector: Sendable {
 /// sobra de "não pode fazer" quando o reconhecedor perde o "não".
 public func spokenAnswer(_ heard: Heard, to question: String = "") -> Bool? {
   if heard.wholeReadings.contains(where: { refusals.contains(words($0.text).joined(separator: " ")) }) { return false }
-  let isYes = heard.readings.map { words($0.text) }.allSatisfy { $0 == ["claro", "que", "sim"] || agrees($0, to: question) }
+  let isYes = heard.readings.map { words($0.text) }.allSatisfy { !Language.isEnglish && $0 == ["claro", "que", "sim"] || agrees($0, to: question) }
   // Uma batida na mesa ou um "assim" às vezes viram "sim": ele só vale com certeza e sem outra leitura.
   return isYes && heard.readings.contains { $0.confidence >= 0.7 } ? true : nil
 }
 
 private func agrees(_ said: [String], to question: String) -> Bool {
   let asked = question.prefix { $0 != "?" }, opening = said.prefix(while: yesWords.contains)
-  let closing = words(String(asked)).contains("sim") ? [] : Array(said.reversed().prefix(while: yesWords.contains))
-  guard opening.contains("sim") || closing.contains("sim") else { return false }
+  let closing = !assents.isDisjoint(with: words(String(asked))) ? [] : Array(said.reversed().prefix(while: yesWords.contains))
+  guard !assents.isDisjoint(with: opening) || !assents.isDisjoint(with: closing) else { return false }
   let rest = Array(said.dropFirst(opening.count).dropLast(closing.count))
   guard let verb = rest.first else { return true }
-  return changesOfMind.isDisjoint(with: rest) && asked.ranges(of: /“|Posso |dizer |^(?=Executar)/).contains { start in
+  return changesOfMind.isDisjoint(with: rest) && asked.ranges(of: /“|Posso |dizer |^(?=Executar)|May I |mean |^(?=Run)/).contains { start in
     let act = Array(words(String(asked[start.upperBound...])).drop(while: yesWords.contains))
     return act.first.map { isOrder(verb, of: $0) } ?? false && act.dropFirst().starts(with: rest.dropFirst())
   }
 }
 
 private func isOrder(_ word: String, of verb: String) -> Bool {
+  if Language.isEnglish { return word == verb }
   guard verb.hasSuffix("r"), word != verb else { return word == verb }
   let root = verb.dropLast(2)
   return ["a", "e", "ue"].contains { word == root + $0 } || word == root + "i" && root.last.map("aeou".contains) ?? false
 }
 
-private let yesWords: Set = ["sim", "pode", "fazer", "confirmo", "claro"]
-private let changesOfMind: Set = [
+private let assents = Worded(["sim"], english: ["yes", "yeah", "yep"])
+private let yesWords = Worded(["sim", "pode", "fazer", "confirmo", "claro"], english: ["yes", "yeah", "yep", "sure", "please", "go", "ahead", "do", "it", "okay", "ok", "confirm"])
+private let changesOfMind = Worded([
   "aguarda", "aguarde", "ainda", "amanha", "calma", "cancela", "cancelar", "cancele", "chega", "deixa", "deixe", "depois", "desiste", "espera", "esperar", "espere", "esquece", "logo", "mas", "nao", "nem", "nunca",
   "para", "parar", "pare", "pera", "perai", "porem", "tarde", "volta",
-]
-private let refusals: Set = [
+], english: [
+  "wait", "hold", "hang", "later", "tomorrow", "cancel", "stop", "never", "not", "no", "don", "t", "dont", "but", "forget", "back", "leave", "actually",
+  "instead", "yet", "nevermind", "except", "unless",
+])
+private let refusals = Worded([
   "nao", "nao faz", "nao faca", "nao pode", "nao pode fazer", "nao confirma", "nao confirmo", "nao quero", "agora nao",
   "cancela", "cancelar", "para", "pare",
-]
+], english: [
+  "no", "nope", "nah", "no thanks", "no thank you", "no don t", "don t", "don t do it", "don t do that", "do not", "do not do it", "no way", "not now",
+  "not yet", "no not now", "cancel", "stop", "never mind", "nevermind",
+])
 
 public func soundsLikeStop(_ heard: Heard) -> Bool {
   heard.readings.contains { reading in
@@ -183,9 +191,9 @@ public func soundsLikeStop(_ heard: Heard) -> Bool {
   }
 }
 
-private let stopSounds: Set = ["par", "para", "paraes", "parai", "paras", "parasi", "pare", "parece", "parei", "parem", "paris", "paro", "parou", "pra"]
-private let beforeAStop: Set = ["a", "ah", "ai", "ei", "e", "o", "oh"]
-private let afterAStop: Set = ["ai", "ir", "ja"]
+private let stopSounds = Worded(["par", "para", "paraes", "parai", "paras", "parasi", "pare", "parece", "parei", "parem", "paris", "paro", "parou", "pra"], english: ["stop", "stops", "stopped", "stopping", "stopp"])
+private let beforeAStop = Worded(["a", "ah", "ai", "ei", "e", "o", "oh"], english: ["oh", "hey", "ah", "no", "just", "please", "and", "ok", "okay"])
+private let afterAStop = Worded(["ai", "ir", "ja"], english: ["now", "it", "that", "please", "there"])
 
 public enum Moment: Sendable { case idle, working, asking }
 
@@ -241,8 +249,8 @@ extension ReflexParser {
     let written = labels.map(words)
     return !steps.contains { step in
       switch step {
-      case .click(let name): written.contains { $0.contains(words(name)) || $0 == words(withoutTail(name)) }
-      case .choose(let name): written.contains(words(name)) || written.contains(words(withoutTail(name)))
+      case .click(let name): written.contains { $0.contains(words(name)) || RasanteCore.labels(saidAs: name).map(words).contains($0) }
+      case .choose(let name): RasanteCore.labels(saidAs: name).map(words).contains(where: written.contains)
       case .fillField(let name, _, _): written.contains(words(name))
       default: true
       }
@@ -259,7 +267,7 @@ extension ReflexParser {
     let written = labels.map(words)
     if case .fillField(let name, _, _) = step { return written.filter { $0 == words(name) }.count == 1 }
     guard case .click(let name) = step.asClick else { return false }
-    return [name, withoutTail(name)].contains { name in
+    return RasanteCore.labels(saidAs: name).contains { name in
       let wanted = words(name)
       return written.filter { $0.starts(with: wanted) } == [wanted]
     }

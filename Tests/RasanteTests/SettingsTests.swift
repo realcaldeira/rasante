@@ -39,12 +39,21 @@ extension ScreenTests {
       let model = SettingsModel()
       #expect(model.headline == "Desligado")
       model.isOn = true
+      model.voiceDownload = 0.42
+      #expect(model.headline == "Baixando a voz" && model.advice.hasPrefix("42%"))
+      model.voiceDownload = nil
       model.microphone = .missing
       #expect(model.headline == "Sem microfone")
       model.microphone = .hearing
       #expect(model.headline == "Ouvindo")
       model.access = .none
       #expect(model.headline == "Falta uma permissão")
+    }
+
+    @Test func knowsWhenItRunsOutsideTheApplicationsFolder() {
+      #expect(Assistant.isOutOfPlace("/Volumes/Rasante/Rasante.app"))
+      #expect(Assistant.isOutOfPlace("/private/var/folders/x/AppTranslocation/1/d/Rasante.app"))
+      #expect(!Assistant.isOutOfPlace("/Applications/Rasante.app"))
     }
 
     /// Ligada sem a permissão, ela não funciona, e isso precisa estar escrito ali.
@@ -76,14 +85,41 @@ extension ScreenTests {
         window.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
         window.orderFrontRegardless()
         try await Task.sleep(for: .milliseconds(400))
-        let view = try #require(window.contentView)
-        #expect(window.frame.height < 800, "\(window.frame.height)")
-        if let folder, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-          view.cacheDisplay(in: view.bounds, to: image)
-          try image.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "\(name).png"))
-        }
+        #expect(window.frame.height < 720, "\(window.frame.height)")
+        try photograph(try #require(window.contentView), name, folder)
         window.orderOut(nil)
       }
+    }
+
+    @Test func everyPageFitsInBothLanguages() async throws {
+      let folder = ProcessInfo.processInfo.environment["RASANTE_FOTOS"], language = Language.current
+      defer { Language.current = language }
+      for (language, page, isDark) in [(Language.portuguese, SettingsPage.preferences, false), (.portuguese, .phrases, false), (.english, .essentials, false), (.english, .preferences, true), (.english, .phrases, true)] {
+        Language.current = language
+        let model = SettingsModel()
+        (model.isOn, model.microphone, model.microphoneName, model.account, model.page, model.language) = (true, .hearing, "Zone Vibe 100", .browser, page, language)
+        model.level.set(0.35)
+        let window = SettingsWindow(model: model)
+        window.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+        window.orderFrontRegardless()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(window.frame.height < 720, "\(language) \(page): \(window.frame.height)")
+        try photograph(try #require(window.contentView), "\(page)-\(language.rawValue)", folder)
+        window.orderOut(nil)
+      }
+    }
+
+    @Test func theRoutinesSheetFitsItsContent() async throws {
+      guard let folder = ProcessInfo.processInfo.environment["RASANTE_FOTOS"] else { return }
+      let view = NSHostingView(rootView: CommandEditor(library: LocalCommands(), parser: ReflexParser(installedApps: [])))
+      let window = NSWindow(contentRect: CGRect(origin: .zero, size: view.fittingSize), styleMask: .titled, backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.appearance = NSAppearance(named: .aqua)
+      window.contentView = view
+      window.orderFrontRegardless()
+      try await Task.sleep(for: .milliseconds(300))
+      try photograph(view, "rotinas", folder)
+      window.orderOut(nil)
     }
 
     /// Com a janela aberta e a água se mexendo, cada clique não pode demorar mais.
@@ -104,4 +140,10 @@ extension ScreenTests {
       window.orderOut(nil)
     }
   }
+}
+
+@MainActor func photograph(_ view: NSView, _ name: String, _ folder: String?) throws {
+  guard let folder, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+  view.cacheDisplay(in: view.bounds, to: image)
+  try image.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "\(name).png"))
 }

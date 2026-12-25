@@ -46,9 +46,9 @@ internal static class StartWithWindows
         {
             using var key = Registry.CurrentUser.CreateSubKey(Run);
             if (isOn) key.SetValue(Name, Command); else key.DeleteValue(Name, throwOnMissingValue: false);
-            return isOn && IsBlocked ? "Falta ligar em Configurações, Aplicativos, Inicialização." : null;
+            return isOn && IsBlocked ? Tr("Falta ligar em Configurações, Aplicativos, Inicialização.", "Turn it on in Settings, Apps, Startup.") : null;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException) { return $"O Windows não deixou: {error.Message}"; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException) { return Tr($"O Windows não deixou: {error.Message}", $"Windows didn't allow it: {error.Message}"); }
     }
 }
 

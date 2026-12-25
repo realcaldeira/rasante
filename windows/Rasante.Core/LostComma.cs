@@ -11,12 +11,13 @@ internal static class LostComma
     private static readonly HashSet<string> These = ["aquela", "aquelas", "aquele", "aqueles", "essa", "essas", "esse", "esses", "esta", "estas", "este", "estes", "isso", "isto"];
     private static readonly HashSet<string> Articles = ["a", "as", "da", "das", "do", "dos", "em", "na", "nas", "no", "nos", "o", "os"];
     private static readonly string[][] Sides = [["de", "cima"], ["de", "baixo"], ["da", "direita"], ["da", "esquerda"], ["do", "meio"], ["do", "lado"], ["do", "fim"], ["do", "comeco"]];
-    private static readonly HashSet<string> Others = [.. Topics.Places, "outra", "outras", "outro", "outros", "proxima", "proximo", "anterior"];
+    private static readonly HashSet<string> Others = [.. Topics.Places.Portuguese, "outra", "outras", "outro", "outros", "proxima", "proximo", "anterior"];
     private static readonly HashSet<string> Inside = ["da", "das", "do", "dos", "em", "na", "nas", "no", "nos"], Clicks = ["aperta", "aperte", "clica", "clique", "va", "vai"];
     private static readonly HashSet<string> Openers = ["agora", "ah", "e", "ei", "entao", "espera", "mas", "opa", "perai"];
 
     public static string WithLostComma(this string said, Snapshot screen)
     {
+        if (IsEnglish) return said;
         var spoken = SplitAtSpaces(said);
         string[] plain = [.. spoken.Select(word => string.Join(' ', Words(word)))];
         var no = Array.FindIndex(plain, Math.Min(1, plain.Length), word => word == "nao");

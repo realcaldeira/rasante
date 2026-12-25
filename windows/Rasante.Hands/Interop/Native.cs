@@ -95,6 +95,13 @@ internal unsafe struct CREDENTIALW
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal unsafe struct DATA_BLOB
+{
+    public uint Size;
+    public byte* Data;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal unsafe struct USER_INFO_10
 {
     public char* Name;
@@ -205,6 +212,11 @@ internal static unsafe partial class Native
     [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial int CredDeleteW(string target, uint type, uint flags);
     [LibraryImport("advapi32.dll")] public static partial void CredFree(void* buffer);
+    [LibraryImport("crypt32.dll")]
+    public static partial int CryptProtectData(in DATA_BLOB open, char* description, DATA_BLOB* extra, void* reserved, void* prompt, uint flags, out DATA_BLOB secret);
+    [LibraryImport("crypt32.dll")]
+    public static partial int CryptUnprotectData(in DATA_BLOB secret, char** description, DATA_BLOB* extra, void* reserved, void* prompt, uint flags, out DATA_BLOB open);
+    [LibraryImport("kernel32.dll")] public static partial void* LocalFree(void* memory);
     [LibraryImport("secur32.dll")] public static partial byte GetUserNameExW(int format, char* name, ref uint length);
     [LibraryImport("netapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial uint NetUserGetInfo(string? server, string user, uint level, out USER_INFO_10* info);

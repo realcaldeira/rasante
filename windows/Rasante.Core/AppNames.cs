@@ -16,6 +16,8 @@ internal sealed class AppNames
         brands = [.. byFoldedName.Select(pair => (Words(pair.Key), pair.Value)).Where(brand => !Links.Overlaps(brand.Item1))];
     }
 
+    public string? Exact(string spoken) => byFoldedName.GetValueOrDefault(Fold(spoken));
+
     /// <summary>O nome inteiro; senão o único app com essas palavras no nome; senão o único que soa quase igual.</summary>
     public string? Closest(string spoken)
     {

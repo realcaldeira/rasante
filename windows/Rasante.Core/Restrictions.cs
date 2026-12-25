@@ -1,8 +1,10 @@
+using System.Text.RegularExpressions;
+
 namespace Rasante.Core;
 
-internal sealed class Restrictions
+internal sealed partial class Restrictions
 {
-    private sealed record Ban(string Name, HashSet<string> Spoken, HashSet<string> Written, Func<KeyCombo, string, bool, bool> Covers);
+    private sealed record Ban(string Name, Worded Spoken, HashSet<string> Written, Func<KeyCombo, string, bool, bool> Covers);
 
     private readonly record struct Spoken(string Word, bool EndsClause);
 
@@ -24,50 +26,92 @@ internal sealed class Restrictions
     private static readonly KeyCombo[] Savers = [KeyCombo.Parse("ctrl+s")!, KeyCombo.Parse("ctrl+shift+s")!];
 
     private static readonly Ban Send = new("enviar",
+        new(
         [
             "envia", "envie", "enviar", "manda", "mande", "mandar", "publica", "publique", "publicar", "posta", "poste", "postar",
             "compartilha", "compartilhe", "compartilhar",
         ],
+        [
+            "send", "sending", "sends", "resend", "resending", "submit", "submitting", "publish", "publishing", "post", "posting", "share", "sharing", "forward", "forwarding", "email", "emailing",
+            "mail", "mailing", "message", "messaging", "text", "texting", "reply", "replying", "tweet", "tweeting",
+        ]),
         ["enviar", "reenviar", "mandar", "publicar", "postar", "compartilhar", "send", "resend", "submit", "publish", "post", "share"],
         (combo, _, enterSends) => Senders.Contains(combo) || enterSends && combo == LineBreak);
 
     private static readonly Ban[] All =
     [
         Send,
-        new("salvar", ["salva", "salve", "salvar", "grava", "grave", "gravar"], ["salvar", "gravar", "save"], (combo, _, _) => Savers.Contains(combo)),
+        new("salvar", new(["salva", "salve", "salvar", "grava", "grave", "gravar"], ["save", "saving", "saves"]), ["salvar", "gravar", "save"], (combo, _, _) => Savers.Contains(combo)),
         new("apagar",
+            new(
             [
                 "apaga", "apague", "apagar", "exclui", "exclua", "excluir", "deleta", "delete", "deletar", "remove", "remova", "remover",
                 "descarta", "descarte", "descartar",
             ],
             [
+                "delete", "deleting", "remove", "removing", "erase", "erasing", "discard", "discarding", "trash", "trashing", "clear", "clearing", "wipe", "wiping",
+            ]),
+            [
                 "apagar", "excluir", "deletar", "remover", "descartar", "eliminar", "lixo", "lixeira", "delete", "remove", "discard", "erase", "trash", "recycle",
             ],
             (combo, app, _) => SafetyPolicy.Deletes(combo, app)),
-        new("finalizar a compra", ["compra", "compre", "comprar", "paga", "pague", "pagar", "finaliza", "finalize", "finalizar"],
-            ["comprar", "pagar", "finalizar", "buy", "pay", "purchase", "checkout"], (_, _, _) => false),
+        new("finalizar a compra",
+            new(
+            [
+                "compra", "compre", "comprar", "paga", "pague", "pagar", "finaliza", "finalize", "finalizar",
+            ],
+            [
+                "buy", "buying", "purchase", "purchasing", "pay", "paying", "checkout", "order", "ordering", "finalize", "finalizing", "finish", "finishing", "complete", "completing", "place", "placing",
+            ]),
+            ["comprar", "pagar", "finalizar", "buy", "pay", "purchase", "checkout", "order"], (_, _, _) => false),
     ];
 
-    private static readonly HashSet<string> Negations = ["nao", "nem", "nunca", "jamais"];
-    private static readonly HashSet<string> Connectors = ["e", "mas", "porem", "so", "ainda", "entao", "ai", "favor", "ok"];
-    private static readonly HashSet<string> Helpers = ["pode", "precisa", "deve", "quero", "vai", "e", "para", "pra", "me", "os", "as", "o", "a", "que", "voce", "eu"];
-    private static readonly HashSet<string> LeadIns =
+    private static readonly Worded Negations = new(["nao", "nem", "nunca", "jamais"], ["not", "never"]);
+    private static readonly Worded Connectors = new(
+        ["e", "mas", "porem", "so", "ainda", "entao", "ai", "favor", "ok"],
+        ["and", "but", "just", "also", "so", "then", "please", "ok", "okay", "sure", "however", "still", "only", "careful", "remember", "yet"]);
+    private static readonly Worded Helpers = new(
+    [
+        "pode", "precisa", "deve", "quero", "vai", "e", "para", "pra", "me", "os", "as", "o", "a", "que", "voce", "eu",
+    ],
+    [
+        "you", "want", "need", "have", "should", "must", "to", "the", "a", "an", "me", "i", "we", "it", "that", "can", "could", "will", "would", "even", "ever", "actually", "just", "go",
+        "and", "yet", "dare", "let", "try",
+    ]);
+    private static readonly Worded LeadIns = new(
     [
         "pode", "vai", "quero", "agora", "ja", "so", "depois", "entao", "ai", "tambem", "bom", "ok", "isso", "sim", "claro", "certo", "beleza", "por", "favor",
-    ];
-    private static readonly HashSet<string> Clicks = ["clica", "clique", "clicar", "aperta", "aperte", "apertar", "pica", "quica"];
-    private static readonly HashSet<string> Fillers = ["em", "no", "na", "nos", "nas", "o", "a", "botao", "link", "ainda", "agora", "nada"];
-    private static readonly HashSet<string> Links = ["e", "mas", "porem", "depois", "entao", "so"], Inside = ["em", "no", "na", "nos", "nas"];
-    private static readonly HashSet<string> Watching = ["mostra", "mostre", "espera", "espere"];
+    ],
+    [
+        "you", "can", "could", "would", "please", "now", "just", "then", "also", "ok", "okay", "yes", "yeah", "sure", "right", "well", "so", "good", "great", "fine", "go", "ahead", "and",
+        "i", "want", "need", "like", "d", "to", "let", "s", "do",
+    ]);
+    private static readonly Worded Clicks = new(
+        ["clica", "clique", "clicar", "aperta", "aperte", "apertar", "pica", "quica"],
+        ["click", "clicking", "press", "pressing", "tap", "tapping", "hit", "hitting", "push", "pushing"]);
+    private static readonly Worded Fillers = new(
+        ["em", "no", "na", "nos", "nas", "o", "a", "botao", "link", "ainda", "agora", "nada"],
+        ["on", "in", "at", "the", "a", "an", "button", "link", "still", "now", "tab", "that", "this"]);
+    private static readonly Worded Links = new(["e", "mas", "porem", "depois", "entao", "so"], ["and", "but", "then", "so", "just"]), Inside = new(["em", "no", "na", "nos", "nas"], ["on", "in"]);
+    private static readonly Worded Watching = new(["mostra", "mostre", "espera", "espere"], ["show", "wait"]);
     private static readonly HashSet<string> Leavings =
     [
         "ate", "enquanto", "porque", "pois", "nem", "ou", "mas", "porem", "quero", "por favor", "ainda nao", "que eu", "sem eu",
         "nao", "e nao", "ta", "viu", "ok", "para mim", "pra mim", "de jeito", "e em", "e no", "e na", "e nos", "e nas", "e para", "e nem",
     ];
 
+    private static readonly HashSet<string> EnglishLeavings =
+    [
+        "until", "till", "while", "because", "since", "unless", "before", "after", "if", "when", "nor", "or", "but", "please", "yet", "anymore", "i want", "not", "and not", "ok", "okay", "alright",
+        "for me", "right now", "at all", "any more", "no matter", "and in", "and on", "and nor",
+    ];
+
+    private static readonly Worded Speakers = new(["eu", "voce"], ["i", "you", "we"]), Alternatives = new(["nem", "ou"], ["nor", "or"]);
+    private static readonly Regex CheckOut = new(@"\bcheck out\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly HashSet<string> TurnsAround = ["nao", "sem", "nunca", "don", "dont", "not", "without", "never"];
-    private static readonly HashSet<string> Agreements =
-        ["sim", "pode", "claro", "quero", "isso", "ok", "certo", "beleza", "por", "favor", "ta", "bom", "com", "certeza", "confirmo", "ser"];
+    private static readonly Worded Agreements = new(
+        ["sim", "pode", "claro", "quero", "isso", "ok", "certo", "beleza", "por", "favor", "ta", "bom", "com", "certeza", "confirmo", "ser"],
+        ["yes", "yeah", "yep", "sure", "ok", "okay", "please", "go", "ahead", "do", "it", "of", "course", "right", "confirm", "confirmed", "fine", "good", "sounds", "you", "can", "now"]);
 
     private readonly HashSet<Ban> bans = [];
     private readonly HashSet<string> labels = [];
@@ -91,7 +135,7 @@ internal sealed class Restrictions
     private void Listen(string[] texts, string? question = null)
     {
         Wishes[] readings = [.. texts.Select(WishesIn)];
-        if (question is not null && texts.Any(text => Agreements.IsSupersetOf(Words(text))) && !texts.Any(text => Words(text).Contains("nao")))
+        if (question is not null && texts.Any(text => Agreements.IsSupersetOf(Words(text))) && !texts.Any(text => new Reading(text).HasNo))
             bans.RemoveWhere(ban => ban.Spoken.Overlaps(Words(question)));
         foreach (var reading in readings)
         {
@@ -109,31 +153,33 @@ internal sealed class Restrictions
 
     private static Wishes WishesIn(string text)
     {
-        var spoken = SpokenWords(text);
+        var spoken = IsEnglish ? WithEnglishNegations(SpokenWords(text)) : SpokenWords(text);
+        var (neither, without, no) = ByLanguage(("nem", "sem", "nao"), ("nor", "without", "no"));
         Wishes wishes = new();
         for (var place = 0; place < spoken.Length; place++)
         {
             var word = spoken[place].Word;
             Spoken? previous = place > 0 ? spoken[place - 1] : null;
             var start = place;
-            while (start > 0 && spoken[start - 1] is { Word: "eu" or "voce", EndsClause: false }) start--;
-            var isBut = start > 1 && spoken[start - 2].Word == "so" && spoken[start - 1].Word == "que";
+            while (start > 0 && !spoken[start - 1].EndsClause && Speakers.Contains(spoken[start - 1].Word)) start--;
+            var isBut = !IsEnglish && start > 1 && spoken[start - 2].Word == "so" && spoken[start - 1].Word == "que";
             var startsClause = start == 0 || isBut || spoken[start - 1].EndsClause || Connectors.Contains(spoken[start - 1].Word) || wishes.Forbidden.Any(ban => ban.Spoken.Contains(spoken[start - 1].Word));
-            var isCorrection = previous is { Word: "nao", EndsClause: true } && Clicks.Contains(word);
+            var isCorrection = previous is { EndsClause: true } before && before.Word == no && Clicks.Contains(word);
             Spoken[] next = [.. spoken.Skip(place + 1).SkipWhile(item => Helpers.Contains(item.Word))];
-            if (word == "nem" || Negations.Contains(word) && startsClause)
+            var isNeither = word == neither || IsEnglish && word == "or" && wishes.HasBan && (wishes.Forbidden.Count > 0 || wishes.ForbiddenLabels.Count > 0);
+            if (isNeither || Negations.Contains(word) && startsClause || ForbidsAnywhere(word, previous))
             {
                 if (next is not [var verb, ..]) continue;
                 Forbid([.. All.Where(ban => ban.Spoken.Contains(verb.Word))]);
-                var isAnotherName = word == "nem" && Inside.Contains(verb.Word) && wishes.ForbiddenLabels.Count > 0;
+                var isAnotherName = isNeither && Inside.Contains(verb.Word) && wishes.ForbiddenLabels.Count > 0;
                 if (!spoken[place].EndsClause) ForbidLabels(isAnotherName ? LabelsIn(next) : ClickedLabels(next));
             }
-            else if (word == "sem" && next is [var left, ..])
+            else if (word == without && next is [var left, ..])
             {
-                Forbid([.. All.Where(ban => ban.Spoken.Contains(left.Word) && left.Word.EndsWith('r'))]);
+                Forbid([.. All.Where(ban => ban.Spoken.Contains(left.Word) && left.Word.EndsWith(ByLanguage("r", "ing")))]);
                 ForbidLabels(ClickedLabels(next));
             }
-            else if (word is "rascunho" or "rascunhos" && previous?.Word is "como" or "de" or "em" or "no" or "nos") Forbid([Send]);
+            else if (IsEnglish ? KeepsAsDraft(place, spoken) : word is "rascunho" or "rascunhos" && previous?.Word is "como" or "de" or "em" or "no" or "nos") Forbid([Send]);
             else if (IsOrder(spoken, place) || isCorrection)
             {
                 Ban[] asked = [.. All.Where(ban => ban.Spoken.Contains(word))];
@@ -181,7 +227,7 @@ internal sealed class Restrictions
     private static string[] LabelsIn(Spoken[] spoken)
     {
         var end = Array.FindIndex(spoken, item => item.EndsClause);
-        Spoken[] whole = [.. (end < 0 ? spoken : spoken[..(end + 1)]).SkipWhile(item => item.Word == "mais")];
+        Spoken[] whole = [.. (end < 0 ? spoken : spoken[..(end + 1)]).SkipWhile(item => item.Word == ByLanguage("mais", "more"))];
         int[] places = [.. Enumerable.Range(0, whole.Length)];
         var names = places.Skip(1).Where(place => StartsAnotherOrder(whole[place..]) || LeavesTheName(whole[place..])).Append(whole.Length)
             .Select(place => string.Join(' ', whole[..place].Select(item => item.Word).Where(word => !Fillers.Contains(word)))).Where(name => name != "");
@@ -189,19 +235,19 @@ internal sealed class Restrictions
     }
 
     private static bool StartsAnotherName(Spoken[] spoken) =>
-        spoken[0].Word is "nem" or "ou" || spoken is [{ Word: "e" }, var inside, ..] && Inside.Contains(inside.Word);
+        Alternatives.Contains(spoken[0].Word) || spoken is [var link, var inside, ..] && link.Word == ByLanguage("e", "and") && Inside.Contains(inside.Word);
 
     private static bool StartsAnotherOrder(Spoken[] spoken)
     {
         if (!Links.Contains(spoken[0].Word)) return false;
         string[] rest = [.. spoken.Skip(1).Select(item => item.Word)];
-        return Reach.OrderIn(rest) is not null || rest.FirstOrDefault(word => IsOrder(word) || !Helpers.Contains(word) && !LeadIns.Contains(word) && word != "voce") is { } next && IsOrder(next);
+        return Reach.OrderIn(rest) is not null || rest.FirstOrDefault(word => IsOrder(word) || !Helpers.Contains(word) && !LeadIns.Contains(word) && word != ByLanguage("voce", "you")) is { } next && IsOrder(next);
 
         static bool IsOrder(string word) => Reach.Orders.Contains(word) || Watching.Contains(word);
     }
 
     private static bool LeavesTheName(Spoken[] spoken) =>
-        Leavings.Contains(spoken[0].Word) || spoken is [var first, var second, ..] && Leavings.Contains($"{first.Word} {second.Word}");
+        ByLanguage(Leavings, EnglishLeavings) is var leavings && (leavings.Contains(spoken[0].Word) || spoken is [var first, var second, ..] && leavings.Contains($"{first.Word} {second.Word}"));
 
     public string? Forbids(Step step, string app = "", bool enterSends = false) => step switch
     {
@@ -220,7 +266,7 @@ internal sealed class Restrictions
 
     private string? Forbids(string name)
     {
-        string[] label = [.. Words(name).Where(word => word != "t")];
+        string[] label = [.. Words(CheckOut.Replace(name, "checkout")).Where(word => word != "t")];
         string[] does = [.. label.Where((_, place) => place == 0 || !TurnsAround.Contains(label[place - 1]))];
         if (All.FirstOrDefault(ban => bans.Contains(ban) && ban.Written.Overlaps(does)) is { } found) return found.Name;
         return labels.Contains(string.Join(' ', label.Where(word => !Fillers.Contains(word)))) ? $"clicar em “{name}”" : null;

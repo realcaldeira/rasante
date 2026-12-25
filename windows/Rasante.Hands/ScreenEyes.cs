@@ -217,5 +217,5 @@ internal static class ScreenEyes
         }
     }
 
-    private static nint Need(nint handle) => handle != 0 ? handle : throw new Win32Exception("O Windows não deu acesso à imagem da tela.");
+    private static nint Need(nint handle) => handle != 0 ? handle : throw new Win32Exception(Tr("O Windows não deu acesso à imagem da tela.", "Windows didn't give access to the screen image."));
 }

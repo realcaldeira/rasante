@@ -4,12 +4,13 @@ import Speech
 import Synchronization
 
 public enum SpeechError: LocalizedError {
-  case unavailable, microphoneNotAllowed
+  case unavailable, notDownloaded, microphoneNotAllowed
 
   public var errorDescription: String? {
     switch self {
-    case .unavailable: "O reconhecimento de fala em português não está instalado neste Mac."
-    case .microphoneNotAllowed: "Falta liberar o microfone em Ajustes do Sistema › Privacidade e Segurança › Microfone."
+    case .unavailable: tr("O reconhecimento de fala em português não está instalado neste Mac.", "Speech recognition in English isn't installed on this Mac.")
+    case .notDownloaded: tr("Não consegui baixar o reconhecimento de fala em português. Confira a internet e ligue a escuta de novo.", "I couldn't download English speech recognition. Check your internet and turn listening on again.")
+    case .microphoneNotAllowed: tr("Falta liberar o microfone em Ajustes do Sistema › Privacidade e Segurança › Microfone.", "Allow the microphone in System Settings › Privacy & Security › Microphone.")
     }
   }
 }
@@ -40,14 +41,29 @@ public final class Recording: Sendable {
   }
 
   /// O formato de áudio que os reconhecedores querem. Também os deixa carregados, para a primeira fala não pagar por isso.
-  public static func prepare() async throws -> AVAudioFormat {
-    try await AssetInventory.reserve(locale: portuguese)
+  public static func prepare(onDownload: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> AVAudioFormat {
+    try await AssetInventory.reserve(locale: locale)
     let modules: [any SpeechModule] = [makeSentences(), makeDictation()]
     // O macOS pode ter apagado o reconhecimento em português para liberar espaço.
-    try await AssetInventory.assetInstallationRequest(supporting: modules)?.downloadAndInstall()
+    if let request = try await AssetInventory.assetInstallationRequest(supporting: modules) { try await download(request, onDownload) }
     guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules) else { throw SpeechError.unavailable }
     try await SpeechAnalyzer(modules: modules).prepareToAnalyze(in: format)
     return format
+  }
+
+  private static func download(_ request: AssetInstallationRequest, _ onDownload: @escaping @Sendable (Double) -> Void) async throws {
+    let progress = request.progress
+    let following = Task {
+      while !Task.isCancelled {
+        onDownload(progress.fractionCompleted)
+        try? await Task.sleep(for: .milliseconds(400))
+      }
+    }
+    defer { following.cancel() }
+    do { try await request.downloadAndInstall() } catch {
+      if Task.isCancelled { throw error }
+      throw SpeechError.notDownloaded
+    }
   }
 
   public func append(_ buffer: AVAudioPCMBuffer) {
@@ -72,16 +88,16 @@ public final class Recording: Sendable {
     Task { [analyzer] in await analyzer.cancelAndFinishNow() }
   }
 
-  private static let portuguese = Locale(identifier: "pt-BR")
+  private static var locale: Locale { Locale(identifier: Language.current.rawValue) }
 
   private static func makeSentences() -> SpeechTranscriber {
-    SpeechTranscriber(locale: portuguese, transcriptionOptions: [],
+    SpeechTranscriber(locale: locale, transcriptionOptions: [],
                       reportingOptions: [.volatileResults, .fastResults], attributeOptions: [.transcriptionConfidence])
   }
 
   /// Sem frequentFinalization, ele não fecha o texto quando é pedido.
   private static func makeDictation() -> DictationTranscriber {
-    DictationTranscriber(locale: portuguese, contentHints: [.shortForm], transcriptionOptions: [.punctuation],
+    DictationTranscriber(locale: locale, contentHints: [.shortForm], transcriptionOptions: [.punctuation],
                          reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [.transcriptionConfidence])
   }
 }

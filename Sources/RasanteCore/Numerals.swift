@@ -6,7 +6,7 @@ struct Numerals {
     let tokens = text.split(whereSeparator: \.isWhitespace), plain = tokens.map { words(String($0)).joined() }
     var runs: [Range<Int>] = [], start: Int?, end = 0
     for (place, word) in plain.enumerated() {
-      if word.contains(where: \.isNumber) || Self.spelled[word] != nil {
+      if word.contains(where: \.isNumber) || Self.spelling[word] != nil {
         start = start ?? place
         end = place + 1
       } else if let first = start {
@@ -32,9 +32,9 @@ struct Numerals {
     return runs.count + tokens.indices.filter { !inside.contains($0) }.map { words(String(tokens[$0])).count }.reduce(0, +)
   }
 
-  func isSpelled(_ run: Range<Int>) -> Bool { bits(of: run).contains { Self.spelled[$0] != nil } }
+  func isSpelled(_ run: Range<Int>) -> Bool { bits(of: run).contains { Self.spelling[$0] != nil } }
 
-  var hasAmount: Bool { runs.contains { parts(of: $0).count == 2 && bits(of: $0).contains("e") } }
+  var hasAmount: Bool { runs.contains { parts(of: $0).count == 2 && bits(of: $0).contains(where: Self.amountLinks.contains) } }
 
   func value(of run: Range<Int>) -> String { parts(of: run).joined() }
 
@@ -51,16 +51,21 @@ struct Numerals {
       if let number { parts.append(String(number)) }
       (number, room) = (value, Self.room(after: value ?? 0))
     }
+    let spelling = Self.spelling, isEnglish = Language.isEnglish, link = isEnglish ? "and" : "e"
     for word in bits(of: run) {
-      let isJoined = before == "e", isWritten = word.first?.isNumber ?? false
+      let isJoined = before == link || isEnglish && spelling[before] != nil, isWritten = word.first?.isNumber ?? false
       defer { before = word }
-      if word == "e" || word == "cento" && before == "por" { continue }
+      if word == link || word == "cento" && before == "por" { continue }
+      if isEnglish, word == "hundred", let held = number, held < 100 {
+        (number, room) = (held * 100, 100)
+        continue
+      }
       if word == "meia" && isJoined || isWritten && (word.hasPrefix("0") || word.count > Self.longestNumber) {
         start(nil)
         parts.append(word)
         continue
       }
-      guard let value = isWritten ? Int(word) : word == "meia" ? 6 : Self.spelled[word] else {
+      guard let value = isWritten ? Int(word) : word == "meia" ? 6 : spelling[word] else {
         start(nil)
         continue
       }
@@ -86,6 +91,13 @@ struct Numerals {
   }
 
   private static let longestNumber = 4
+  static var spelling: [String: Int] { byLanguage(spelled, spelledInEnglish) }
+  static let spelledInEnglish: [String: Int] = [
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+    "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+    "hundred": 100, "thousand": 1000, "million": 1_000_000,
+  ]
+  private static let amountLinks = Worded(["e"], english: ["and", "dollars", "point"])
   static let spelled: [String: Int] = [
     "zero": 0, "um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8, "nove": 9, "dez": 10, "onze": 11, "doze": 12, "treze": 13, "quatorze": 14,
     "catorze": 14, "quinze": 15, "dezesseis": 16, "dezasseis": 16, "dezessete": 17, "dezassete": 17, "dezoito": 18, "dezenove": 19, "dezanove": 19, "vinte": 20, "trinta": 30, "quarenta": 40,
@@ -93,8 +105,8 @@ struct Numerals {
     "quatrocentas": 400, "quinhentos": 500, "quinhentas": 500, "seiscentos": 600, "seiscentas": 600, "setecentos": 700, "setecentas": 700, "oitocentos": 800, "oitocentas": 800, "novecentos": 900,
     "novecentas": 900, "mil": 1000, "milhao": 1_000_000, "milhoes": 1_000_000,
   ]
-  private static let tails: Set = ["meia", "real", "reais", "centavo", "centavos"]
-  private static let links: Set = ["", "e", "de", "do", "por", "menos", "virgula", "ponto", "traco", "hifen", "barra"]
+  private static let tails = Worded(["meia", "real", "reais", "centavo", "centavos"], english: ["dollar", "dollars", "cent", "cents"])
+  private static let links = Worded(["", "e", "de", "do", "por", "menos", "virgula", "ponto", "traco", "hifen", "barra"], english: ["", "and", "of", "minus", "point", "dot", "dash", "hyphen", "slash", "by"])
 }
 
 extension Reading {

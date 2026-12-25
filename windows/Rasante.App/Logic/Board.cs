@@ -82,6 +82,8 @@ public sealed class Board(Func<IReadOnlyList<ScreenInfo>> screens, Func<string, 
     private const int MostMisses = 10;
 
     private readonly List<BoardItem> items = [];
+
+    public (double Width, double Height) Button { get; set; } = button;
     private int page;
     private (Task<IReadOnlyList<TextLayer>> Task, TimeSpan At)? reading;
     private (Place Place, TimeSpan Since) rest;
@@ -276,7 +278,7 @@ public sealed class Board(Func<IReadOnlyList<ScreenInfo>> screens, Func<string, 
         else
         {
             if (now() - rest.Since <= Dwell || items.Find(item => IsOver(item, mouse)) is null) return;
-            ClearButton = NotePlace.Beside(point, button.Width * scale, button.Height * scale, RoomFor(point), area => items.Any(item => item.Note?.Intersects(area) == true) ? 1 : 0, scale);
+            ClearButton = NotePlace.Beside(point, Button.Width * scale, Button.Height * scale, RoomFor(point), area => items.Any(item => item.Note?.Intersects(area) == true) ? 1 : 0, scale);
         }
         Changed?.Invoke();
     }

@@ -354,7 +354,7 @@ struct MarksTests {
     let arrow = try #require(Sketch(.arrow, path: [CGPoint(x: 20, y: 20), CGPoint(x: 200, y: 100)], ink: .blue, note: "Aqui"))
     let request = BrainRequest(utterance: "o que é isso", snapshot: shop, history: [], photos: [view(), view(isCloseUp: true, frame: CGRect(x: 0, y: 0, width: 50, height: 50))],
                                frames: [Frame(view(), age: 2.4)], pointer: Pointer(CGPoint(x: 200, y: 100), ref: 2), drawn: [arrow])
-    let data = try #require(try ClaudeBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody)
+    let data = try #require(try ModelBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody)
     let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     let content = try #require((body["messages"] as? [[String: Any]])?.first?["content"] as? [[String: Any]])
     let texts = content.compactMap { $0["text"] as? String }
@@ -369,7 +369,7 @@ struct MarksTests {
   @Test func saysWhereTheMouseIsInTheCloseUp() async throws {
     let request = await BrainRequest(utterance: "que cor é essa", snapshot: shop, history: [], photos: [view(), DrawingHands([shop]).look(around: .zero)],
                                pointer: Pointer(CGPoint(x: 200, y: 100)))
-    let body = String(decoding: try #require(try ClaudeBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody), as: UTF8.self)
+    let body = String(decoding: try #require(try ModelBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody), as: UTF8.self)
     #expect(body.contains("at [100,50] of screen 1, inside the magenta ring drawn on screen 2"))
     #expect(body.contains("Screen 2, a close-up of a part of the other,"))
   }
@@ -380,7 +380,7 @@ struct MarksTests {
     #expect(try parser.feed(#"{"do":"check","seen":"Preparando…","happened":false,"text":"Ainda não."}"# + "\n") == [.ignore])
     #expect(try parser.feed(#"{"do":"check","seen":"PRONTO","happened":true,"text":"Ficou pronto."}"# + "\n") == [.done("Ficou pronto.")])
     let request = BrainRequest(utterance: "o download terminar", snapshot: Snapshot(appID: "", appName: ""), history: [], photos: [view()], watching: Watch("o download terminar"))
-    let body = String(decoding: try #require(try ClaudeBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody), as: UTF8.self)
+    let body = String(decoding: try #require(try ModelBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody), as: UTF8.self)
     #expect(body.contains("happened") && !body.contains("You operate"))
   }
 
@@ -393,7 +393,7 @@ struct MarksTests {
   ])
   func explainsDrawingOnlyWhenAsked(said: String, expected: Bool) throws {
     func explains(_ request: BrainRequest) throws -> Bool {
-      String(decoding: try #require(try ClaudeBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody), as: UTF8.self).contains("draws over the screen")
+      String(decoding: try #require(try ModelBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody), as: UTF8.self).contains("draws over the screen")
     }
     #expect(try explains(BrainRequest(utterance: said, snapshot: shop, history: [])) == expected)
     #expect(try explains(BrainRequest(utterance: "clica em salvar", snapshot: shop, history: [], later: [said])) == expected)

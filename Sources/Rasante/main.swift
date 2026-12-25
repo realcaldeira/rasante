@@ -120,7 +120,7 @@ func runCommandLine(_ arguments: [String]) async throws {
       print(phrase, "→", steps.isEmpty ? "vai para o modelo" : steps)
     }
   case "--do" where arguments.count > 1:
-    let brain = ClaudeBrain(credential: BrowserSignIn().credential)
+    let brain = Accounts().brain(for: Preferences.choice)
     let engine = Engine(parser: ReflexParser(installedApps: apps.names), hands: hands, brain: brain, companion: DeclineAll())
     let start = ContinuousClock.now
     print(await engine.run(Heard(arguments[1])), "·", (ContinuousClock.now - start).formatted(.units(allowed: [.milliseconds])))

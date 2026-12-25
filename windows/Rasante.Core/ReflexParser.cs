@@ -13,13 +13,13 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
         if (Dictated(spoken) is { } text) return IsOnlyText(text) ? new Step.Type(text) : NamedField(text);
 
         string command = WithoutCourtesy(spoken), plain = WithoutTail(command);
-        if ((FixedCommands.GetValueOrDefault(Fold(plain)) ?? KeyIn(plain)) is { } step) return step;
+        if ((ByLanguage(FixedCommands, EnglishCommands).GetValueOrDefault(Fold(plain)) ?? KeyIn(plain)) is { } step) return step;
         if (IsStop(Words(command))) return new Step.Stop();
         if (Remainder(command, ClickVerbs) is { } label) return new Step.Click(WithoutLinks(label));
         if (Remainder(command, ChooseVerbs) is { } option) return new Step.Choose(WithoutLinks(option));
-        if (Remainder(plain, OpenVerbs) is { } name) return Apps.Closest(WithoutNoun(name)) is { } app ? new Step.OpenApp(app) : null;
-        if (Remainder(plain, ScrollVerbs) is { } side) return Directions.TryGetValue(Fold(Dropping(Articles, side)), out var direction) ? new Step.Scroll(direction) : null;
-        if (LooseScroll(plain) is { } loose) return new Step.Scroll(loose);
+        if (Remainder(plain, OpenVerbs) is { } name) return (IsEnglish ? EnglishApp(plain) : Apps.Closest(WithoutNoun(name))) is { } app ? new Step.OpenApp(app) : null;
+        if (Remainder(plain, ScrollVerbs) is { } side) return ByLanguage(Directions, EnglishDirections).TryGetValue(Fold(Dropping(Articles, side)), out var direction) ? new Step.Scroll(direction) : null;
+        if ((IsEnglish ? EnglishScroll(plain) : LooseScroll(plain)) is { } loose) return new Step.Scroll(loose);
         if (FieldOrder(command) is { } order) return order;
         // "E clica em Salvar", depois de uma pausa, continua a frase anterior.
         return Remainder(command, LinkPhrases) is { } rest && Parse(rest) is { } linked and not Step.Stop ? linked : null;
@@ -30,9 +30,10 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
 
     private static string WithoutArticle(string text) => Dropping(Articles, text);
 
-    private static Step? NamedField(string text) => FieldOrder("coloca " + text) is Step.FillField { Replaces: true } order ? order : null;
+    private static Step? NamedField(string text) => FieldOrder(ByLanguage("coloca ", "put ") + text) is Step.FillField { Replaces: true } order ? order : null;
 
-    private static string WithoutLinks(string label) => Dropping(ElementNouns, Dropping(PrepositionsAndArticles, label));
+    private static string WithoutLinks(string label) =>
+        IsEnglish ? Dropping(Articles, Dropping(Prepositions, label)) : Dropping(ElementNouns, Dropping(PrepositionsAndArticles, label));
 
     internal IReadOnlyList<Naming> Namings(Heard heard)
     {
@@ -44,7 +45,7 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
     {
         if (Remainder(text, OpenOrGoVerbs) is not { } said) return [];
         var name = Dropping(Articles, said);
-        return [.. new[] { said, name, Dropping(ElementNouns, name) }.Where(one => !Words(one).All(Pointers.Contains))];
+        return [.. new[] { said, name, IsEnglish ? WithoutEnglishNoun(name) : Dropping(ElementNouns, name) }.Where(one => !Words(one).All(Pointers.Contains))];
     }
 
     private static bool MayBeNamed(Step step) => step is Step.Choose or Step.FillField or Step.Key("ctrl+s");
@@ -52,7 +53,7 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
     internal static bool GoesBack(Heard heard) => heard.Pending is null && heard.WholeReadings is { Count: > 0 } whole
         && whole.All(reading => BackPhrases.Contains(Fold(WithoutTail(WithoutCourtesy(reading.Text)))));
 
-    private static Step? KeyIn(string command) => Words(command) is [var verb, .. var between, var name] && KeyVerbs.Contains(verb)
+    private static Step? KeyIn(string command) => IsEnglish ? EnglishKeyIn(command) : Words(command) is [var verb, .. var between, var name] && KeyVerbs.Contains(verb)
         && Keys.TryGetValue(name, out var key) && between.All(KeyFillers.Contains) ? new Step.Key(key) : null;
 
     /// <summary>
@@ -74,15 +75,15 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
         var name = Dropping(Articles, field);
         return Order(Named(name) ?? name, text, replaces: true);
 
-        static string? Named(string field) => Remainder(field, FieldNouns) is { } name ? Dropping(ArticlesAndLinks, name) : null;
+        static string? Named(string field) => IsEnglish ? EnglishField(field) : Remainder(field, FieldNouns) is { } name ? Dropping(ArticlesAndLinks, name) : null;
 
         Step? Order(string field, string whole, bool replaces)
         {
-            var name = Words(WithoutTail(field));
+            var name = Words(WithoutTail(IsEnglish ? Dropping(Articles, field) : field));
             if (name.Length is < 1 or > 4 || UnclearInValue.Overlaps(name) || (isSure ? Literal(whole, name) : WithoutArticle(whole)) is not { } value) return null;
             var text = SpokenPercent.Replace(value, "$1%");
             var said = Words(text);
-            if (said.Length == 0 || isSure && (said.Length > 6 || UnclearInValue.Overlaps(said) || WrittenInManyWays.IsMatch(text))) return null;
+            if (said.Length == 0 || isSure && (said.Length > 6 || UnclearInValue.Overlaps(said) || IsWrittenInManyWays(text))) return null;
             return new Step.FillField(string.Join(' ', name), Capitalized(text.Trim(EdgePunctuation), name), replaces);
         }
 
@@ -102,7 +103,7 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
         var spoken = SplitAtSpaces(rest);
         var verb = Enumerable.Range(1, Math.Max(0, spoken.Length - 1)).Take(LongestPlace).FirstOrDefault(index => PlacingVerbs.Contains(PlainWord(spoken[index])));
         if (verb == 0 || Remainder(string.Join(' ', spoken[verb..]), [.. PutVerbs, .. TypeVerbs]) is not { } text) return null;
-        return (WithoutEnd([["voce"]], string.Join(' ', spoken[..verb])), text);
+        return (WithoutEnd(ByLanguage<string[][]>([["voce"]], [["you"]]), string.Join(' ', spoken[..verb])), text);
     }
 
     /// <summary>O reconhecedor às vezes escreve "ana lima". Num campo de nome ou lugar, vai com maiúscula.</summary>
@@ -127,7 +128,7 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
         };
     }
 
-    private static bool LacksASide(string text) => Words(WithoutCourtesy(text)) is [var verb, ..] said && RollVerbs.Contains(verb) && !said.Any(Directions.ContainsKey);
+    private static bool LacksASide(string text) => Words(WithoutCourtesy(text)) is [var verb, ..] said && RollVerbs.Contains(verb) && !said.Any(ByLanguage(Directions, EnglishDirections).ContainsKey);
 
     /// <summary>"Abre o Mail, clica em Escrever e desce": os passos, quando cada pedaço é um comando direto. Vazio se algum não for.</summary>
     internal IReadOnlyList<Step> Sequence(string text)
@@ -164,6 +165,7 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
     internal static bool IsUnfinished(string text)
     {
         var said = Words(text);
+        if (IsEnglish && EndsInAParticle(said)) return false;
         if (said is [.., var last] && DanglingWords.Contains(last)) return true;
         var whole = string.Join(' ', said);
         return new[] { TypeVerbs, ClickVerbs, OpenVerbs, ChooseVerbs, PutVerbs, FillVerbs, ChangeVerbs }.Any(verbs => verbs.Contains(whole));
@@ -175,6 +177,7 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
     /// <summary>O app e o que vem depois dele. O "e" muitas vezes se perde na fala: "abre as notas procura o recibo".</summary>
     internal (string App, string After)? Opening(string text)
     {
+        if (IsEnglish) return EnglishOpening(text);
         if (Remainder(text, OpenVerbs) is not { } rest) return null;
         var spokenWords = SplitAtSpaces(WithoutNoun(rest));
         string[] plain = [.. spokenWords.Select(PlainWord)];
@@ -185,78 +188,91 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
 
     private static string WithoutNoun(string name) => Dropping(AppNouns, Dropping(Articles, name));
 
-    private static readonly string[] TypeVerbs = ["digita", "digite", "digitar"];
-    private static readonly string[] TypingCourtesies = ["ai", "pra mim", "para mim", "por favor"];
+    private static readonly Phrases TypeVerbs = new(["digita", "digite", "digitar"], ["type out", "type"]);
+    private static readonly Phrases TypingCourtesies = new(["ai", "pra mim", "para mim", "por favor"], ["please", "for me"]);
     /// <summary>"Três, clica em" soa "três explica em".</summary>
-    private static readonly string[] ClickVerbs =
-        ["clica", "clique", "clicar", "aperta", "aperte", "apertar", "explica em", "explica e", "explica ai", "explica no", "explica na"];
+    private static readonly Phrases ClickVerbs = new(
+        ["clica", "clique", "clicar", "aperta", "aperte", "apertar", "explica em", "explica e", "explica ai", "explica no", "explica na"],
+        ["click on", "click", "tap on", "tap", "press on", "press", "hit", "push"]);
     /// <summary>"Escolhi" e "escolho" são como o reconhecedor costuma ouvir "escolhe".</summary>
-    private static readonly string[] ChooseVerbs =
-        ["escolhe", "escolha", "escolher", "escolhi", "escolho", "seleciona", "selecione", "selecionar", "marca", "marque", "marcar"];
-    private static readonly string[] PutVerbs = ["coloca ai", "coloca", "coloque", "bota ai", "bota", "bote", "poe ai", "poe", "ponha", "escreve", "escreva"];
-    private static readonly string[] FillVerbs = ["preenche", "preencha", "preencher", "preenchi"];
-    private static readonly string[] ChangeVerbs = ["troca", "troque", "trocar", "muda", "mude", "mudar"];
-    private static readonly string[] PlaceLinks = ["no", "na", "em"], ValueLinks = ["com"], ChangeLinks = ["para", "pra", "por"];
+    private static readonly Phrases ChooseVerbs = new(
+        ["escolhe", "escolha", "escolher", "escolhi", "escolho", "seleciona", "selecione", "selecionar", "marca", "marque", "marcar"],
+        ["select", "choose", "pick", "tick"]);
+    private static readonly Phrases PutVerbs = new(
+        ["coloca ai", "coloca", "coloque", "bota ai", "bota", "bote", "poe ai", "poe", "ponha", "escreve", "escreva"],
+        ["put", "enter", "write", "type in", "type"]);
+    private static readonly Phrases FillVerbs = new(["preenche", "preencha", "preencher", "preenchi"], ["fill in", "fill out", "fill"]);
+    private static readonly Phrases ChangeVerbs = new(["troca", "troque", "trocar", "muda", "mude", "mudar"], ["change", "set", "replace", "update", "switch"]);
+    private static readonly Phrases PlaceLinks = new(["no", "na", "em"], ["in", "into", "on"]), ValueLinks = new(["com"], ["with"]), ChangeLinks = new(["para", "pra", "por"], ["to", "with"]);
     /// <summary>"Canto" e "tanto" são como ele costuma ouvir "campo".</summary>
-    private static readonly string[] FieldNouns = ["campo", "canto", "tanto"];
-    private static readonly string[] BeforePlaces = ["no", "na", "em", "nesse", "nessa", "neste", "nesta"];
-    internal static readonly HashSet<string> NumberWords =
-        ["um", "uma", "dois", "duas", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "vinte", "trinta", "cem", "mil"];
+    private static readonly Phrases FieldNouns = new(["campo", "canto", "tanto"], ["field", "box"]);
+    private static readonly Phrases BeforePlaces = new(["no", "na", "em", "nesse", "nessa", "neste", "nesta"], ["in", "into", "on"]);
+    internal static readonly Worded NumberWords = new(
+        ["um", "uma", "dois", "duas", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "vinte", "trinta", "cem", "mil"],
+        ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "twenty", "thirty", "hundred", "thousand"]);
     /// <summary>Com uma destas no meio, não dá para saber onde acaba o valor ou como ele se escreve.</summary>
-    private static readonly HashSet<string> UnclearInValue =
+    private static readonly Worded UnclearInValue = new(
     [
         .. Numerals.Spelled.Keys,
         "no", "na", "em", "com", "que", "e", "ou", "nao", "dizendo", "campo", "arroba", "ponto", "barra", "traco", "hifen", "underline", "mais", "menos",
         "isso", "isto", "aquilo", "ele", "ela", "mesmo", "mesma", "hoje", "amanha", "mim", "ai", "agora",
-    ];
-    private static readonly Regex SpokenPercent = new(@"(\d) por cento\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    ],
+    [
+        .. Numerals.SpelledInEnglish.Keys,
+        "in", "on", "into", "with", "to", "that", "and", "or", "not", "don", "saying", "field", "at", "dot", "slash", "dash", "hyphen", "underscore", "plus", "minus",
+        "this", "it", "he", "she", "they", "same", "today", "tomorrow", "me", "there", "now",
+    ]);
+    private static readonly Regex SpokenPercent = new(@"(\d) (?:por cento|percent)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static bool IsWrittenInManyWays(string number) => IsEnglish && WrittenInManyEnglishWays.IsMatch(number) || WrittenInManyWays.IsMatch(number);
+    private static readonly Regex WrittenInManyEnglishWays = new(@"\d (?:dollars?|cents?|hours?|o'clock|am|pm|a\.m|p\.m|of \p{L}+)\b|\d[ap]m\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex WrittenInManyWays = new(@"\$|\d\)?[\s/.:-]+\d|\d (?:reais|real|centavos?|horas?|de \p{L}+)\b|\dh(?:\d\d)?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly HashSet<string> ProperFields = ["nome", "sobrenome", "cidade", "bairro", "rua", "estado", "pais", "endereco"];
-    private static readonly HashSet<string> CodeFields =
-    [
-        "usuario", "arquivo", "pasta", "dominio", "login", "rede", "email", "mail", "computador", "servidor", "site", "url", "ip",
-        "barra", "busca", "buscar", "digitar", "pesquisa", "pesquisar", "procurar",
-    ];
-    private static readonly HashSet<string> SmallWords = ["de", "da", "do", "das", "dos"];
+    private static readonly Worded ProperFields = new(
+        ["nome", "sobrenome", "cidade", "bairro", "rua", "estado", "pais", "endereco"],
+        ["name", "surname", "lastname", "city", "neighborhood", "street", "state", "country", "address"]);
+    private static readonly Worded CodeFields = new(
+        ["usuario", "arquivo", "pasta", "dominio", "login", "rede", "email", "mail", "computador", "servidor", "site", "url", "ip", "barra", "busca", "buscar", "digitar", "pesquisa", "pesquisar", "procurar"],
+        ["user", "username", "file", "folder", "domain", "login", "network", "email", "mail", "computer", "server", "site", "website", "url", "ip", "bar", "search", "find"]);
+    private static readonly Worded SmallWords = new(["de", "da", "do", "das", "dos"], ["of", "the", "and", "de", "da", "van", "von"]);
     /// <summary>"abri", "abriu" e "vola" são como o reconhecedor costuma ouvir "abre", "abre o" e "rola".</summary>
-    private static readonly string[] OpenVerbs = ["abre", "abra", "abrir", "abri", "abriu", "vai para", "va para", "ir para", "muda para"];
-    private static readonly string[] OpenOrGoVerbs =
-        [.. OpenVerbs, "entra em", "entra no", "entra na", "entre em", "entre no", "entre na", "vai no", "vai na", "vai pra", "va pra", "muda pra", "volta para", "volta pra", "volte para"];
-    private static readonly HashSet<string> Pointers =
-    [
-        "o", "a", "os", "as", "primeiro", "primeira", "segundo", "segunda", "terceiro", "terceira", "ultimo", "ultima", "ele", "ela", "isso", "isto", "esse", "essa", "este", "esta", "aquele", "aquela", "outro", "outra",
-    ];
+    private static readonly Phrases OpenVerbs = new(
+        ["abre", "abra", "abrir", "abri", "abriu", "vai para", "va para", "ir para", "muda para"],
+        ["open up", "open", "launch", "go to", "switch to", "start", "bring up"]);
+    private static readonly Phrases OpenOrGoVerbs = OpenVerbs + new Phrases(
+        ["entra em", "entra no", "entra na", "entre em", "entre no", "entre na", "vai no", "vai na", "vai pra", "va pra", "muda pra", "volta para", "volta pra", "volte para"],
+        ["go into", "go back to", "enter", "get into", "move to"]);
+    private static readonly Worded Pointers = new(
+        ["o", "a", "os", "as", "primeiro", "primeira", "segundo", "segunda", "terceiro", "terceira", "ultimo", "ultima", "ele", "ela", "isso", "isto", "esse", "essa", "este", "esta", "aquele", "aquela", "outro", "outra"],
+        ["the", "a", "an", "first", "second", "third", "last", "it", "this", "that", "these", "those", "one", "other", "another", "them", "next", "previous"]);
     /// <summary>"Olhe para baixo" foi como ele ouviu "rola para baixo" numa voz de verdade, e "enrola", "e rola".</summary>
-    private static readonly string[] ScrollVerbs =
-        ["rola para", "rola pra", "role para", "role pra", "rolar para", "vola para", "enrola para", "enrola pra", "olha para", "olha pra", "olhe para", "olhe pra"];
-    private static readonly HashSet<string> DownVerbs = ["desce", "desca", "descer"];
-    private static readonly HashSet<string> UpVerbs = ["sobe", "suba", "subir"];
-    private static readonly HashSet<string> RollVerbs = ["rola", "role", "rolar"];
-    private static readonly HashSet<string> ScrollFillers = ["um", "pouco", "pouquinho", "mais", "a", "pagina", "tela", "para", "pra", "ai"];
+    private static readonly Phrases ScrollVerbs = new(
+        ["rola para", "rola pra", "role para", "role pra", "rolar para", "vola para", "enrola para", "enrola pra", "olha para", "olha pra", "olhe para", "olhe pra"],
+        ["scroll to the", "scroll towards the", "scroll toward the"]);
+    private static readonly Worded DownVerbs = new(["desce", "desca", "descer"], []);
+    private static readonly Worded UpVerbs = new(["sobe", "suba", "subir"], []);
+    private static readonly Worded RollVerbs = new(["rola", "role", "rolar"], ["scroll"]);
+    private static readonly Worded ScrollFillers = new(
+        ["um", "pouco", "pouquinho", "mais", "a", "pagina", "tela", "para", "pra", "ai"],
+        ["a", "an", "little", "bit", "more", "the", "this", "page", "screen", "some", "just", "for", "me", "further", "back"]);
     private static readonly Dictionary<string, ScrollDirection> Directions = new()
     {
         ["baixo"] = ScrollDirection.Down, ["cima"] = ScrollDirection.Up, ["direita"] = ScrollDirection.Right, ["esquerda"] = ScrollDirection.Left,
     };
     /// <summary>"e" e "ai" são como o reconhecedor costuma ouvir "em" antes de vogal.</summary>
-    private static readonly string[] Prepositions = ["em", "no", "na", "nos", "nas", "e", "ai"];
-    private static readonly string[] Articles = ["o", "a", "os", "as", "um", "uma"];
-    private static readonly string[] PrepositionsAndArticles = [.. Prepositions, .. Articles], ArticlesAndLinks = [.. Articles, "de", "do", "da"];
-    private static readonly string[] ElementNouns = ["botao", "link", "aba", "opcao", "menu"];
-    private static readonly string[] AppNouns = ["app", "aplicativo", "programa"];
+    private static readonly Phrases Prepositions = new(["em", "no", "na", "nos", "nas", "e", "ai"], ["on", "at", "in"]);
+    private static readonly Phrases Articles = new(["o", "a", "os", "as", "um", "uma"], ["the", "a", "an"]);
+    private static readonly string[] PrepositionsAndArticles = [.. Prepositions.Portuguese, .. Articles.Portuguese], ArticlesAndLinks = [.. Articles.Portuguese, "de", "do", "da"];
+    private static readonly Phrases ElementNouns = new(["botao", "link", "aba", "opcao", "menu"], ["button", "link", "tab", "option", "menu"]);
+    private static readonly Phrases AppNouns = new(["app", "aplicativo", "programa"], ["app", "application", "program"]);
     /// <summary>O que costuma vir logo depois do nome do app. O "e" muitas vezes se perde na fala.</summary>
-    private static readonly HashSet<string> NextRequestWords =
-    [
-        "e", "depois", "ai", "entao", "procura", "procure", "pesquisa", "pesquise", "busca", "busque", "escreve", "escreva",
-        "cria", "crie", "manda", "mande", "coloca", "coloque", "responde", "responda",
-    ];
+    private static readonly Worded NextRequestWords = new(
+        ["e", "depois", "ai", "entao", "procura", "procure", "pesquisa", "pesquise", "busca", "busque", "escreve", "escreva", "cria", "crie", "manda", "mande", "coloca", "coloque", "responde", "responda"],
+        ["and", "then", "search", "find", "look", "write", "create", "make", "send", "put", "reply", "type", "click"]);
 
-    private static readonly string[] LinkPhrases = ["e", "depois", "ai", "entao"];
-    internal static readonly HashSet<string> Links = [.. LinkPhrases];
-    private static readonly HashSet<string> DanglingWords =
-    [
-        "o", "a", "os", "as", "um", "uma", "em", "no", "na", "nos", "nas", "de", "do", "da", "dos", "das", "para", "pra", "pro", "com", "por",
-        "e", "ou", "que", "dizendo", "meu", "minha", "esse", "essa", "este", "esta",
-    ];
+    private static readonly Phrases LinkPhrases = new(["e", "depois", "ai", "entao"], ["and", "then"]);
+    internal static readonly Worded Links = LinkPhrases.AsWords;
+    private static readonly Worded DanglingWords = new(
+        ["o", "a", "os", "as", "um", "uma", "em", "no", "na", "nos", "nas", "de", "do", "da", "dos", "das", "para", "pra", "pro", "com", "por", "e", "ou", "que", "dizendo", "meu", "minha", "esse", "essa", "este", "esta"],
+        ["the", "a", "an", "in", "on", "into", "onto", "to", "of", "for", "with", "from", "by", "at", "and", "or", "that", "saying", "my", "your", "his", "her", "their", "our", "then"]);
 
     private static readonly Dictionary<string, Step> FixedCommands = new(Clearing())
     {
@@ -287,19 +303,25 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
     {
         string[] orders = [.. said.Where(word => !StopFillers.Contains(word))];
         return orders.Length > 0 && (orders.All(word => StopVerbs.Contains(word) || CancelVerbs.Contains(word))
-            || orders.Any(StopVerbs.Contains) && orders.All(word => StopVerbs.Contains(word) || word is "isso" or "com"));
+            || orders.Any(StopVerbs.Contains) && orders.All(word => StopVerbs.Contains(word) || StopObjects.Contains(word)));
     }
 
-    private static readonly HashSet<string> StopVerbs = ["para", "pare", "parar", "chega"];
-    private static readonly HashSet<string> CancelVerbs = ["cancela", "cancele", "cancelar"];
-    private static readonly HashSet<string> StopFillers = ["nao", "opa", "ei", "ai", "ja", "agora", "tudo", "por", "favor", "ta", "ok", "bom", "pode"];
-    internal static readonly HashSet<string> KeyVerbs = ["aperta", "aperte", "apertar", "da", "pressiona", "pressione"];
-    internal static readonly HashSet<string> KeyFillers = ["o", "a", "um", "tecla"];
+    private static readonly Worded StopVerbs = new(["para", "pare", "parar", "chega"], ["stop"]), StopObjects = new(["isso", "com"], ["it", "that", "this", "doing"]);
+    private static readonly Worded CancelVerbs = new(["cancela", "cancele", "cancelar"], ["cancel"]);
+    private static readonly Worded StopFillers = new(
+        ["nao", "opa", "ei", "ai", "ja", "agora", "tudo", "por", "favor", "ta", "ok", "bom", "pode"],
+        ["no", "oh", "hey", "now", "please", "ok", "okay", "just", "right", "everything", "all", "wait", "you", "can", "whoa"]);
+    internal static readonly Worded KeyVerbs = new(["aperta", "aperte", "apertar", "da", "pressiona", "pressione"], ["press", "hit", "push"]);
+    internal static readonly Worded KeyFillers = new(["o", "a", "um", "tecla"], ["the", "a", "key"]);
     private static readonly Dictionary<string, string> Keys = new() { ["enter"] = "return", ["esc"] = "esc", ["escape"] = "esc", ["tab"] = "tab", ["espaco"] = "space" };
-    private static readonly HashSet<string> BackPhrases =
+    private static readonly Worded BackPhrases = new(
     [
         "volta", "volte", "voltar", "volta uma pagina", "volta uma tela", "volta para a pagina anterior", "volta pra pagina anterior", "volta para a tela anterior", "volta pra tela anterior", "pagina anterior", "tela anterior",
-    ];
+    ],
+    [
+        "back", "go back", "go back a page", "go back one page", "go back a screen", "go back one screen", "go back to the previous page", "go back to the last page",
+        "go to the previous page", "go back to the previous screen", "previous page", "previous screen",
+    ]);
 
     /// <summary>Tirar da tela o que o Rasante desenhou.</summary>
     private static Dictionary<string, Step> Clearing()
@@ -312,33 +334,44 @@ public sealed partial class ReflexParser(IEnumerable<string> installedApps)
 
     private static readonly char[] EdgePunctuation = [.. ".,;:!?… "];
 
-    private static readonly string[] OpeningCourtesies = ["por favor", "agora", "pode", "me"];
-    private static readonly string[][] MiddleCourtesies = [["ai"], ["ali"], ["la"], ["aqui"], ["pra", "mim"], ["para", "mim"], ["por", "favor"], ["de", "novo"]];
+    private static readonly Phrases OpeningCourtesies = new(
+    [
+        "por favor", "agora", "pode", "me",
+    ],
+    [
+        "please", "now", "okay", "ok", "alright", "so", "just", "can you", "could you", "would you", "will you", "you can", "go ahead and", "let's", "let’s", "i want you to", "i want to",
+        "i need you to", "i need to", "i'd like you to", "i'd like to", "i’d like to", "i would like you to", "i would like to",
+    ]);
+    private static readonly string[][] MiddleCourtesies = [["ai"], ["ali"], ["la"], ["aqui"], ["pra", "mim"], ["para", "mim"], ["por", "favor"], ["de", "novo"]], EnglishMiddleCourtesies = [["please"]];
     private static readonly string[][] ClosingCourtesies = [["por", "favor"], ["pra", "mim"], ["para", "mim"], ["ai"], ["agora"], ["tambem"], ["de", "novo"]];
+    private static readonly string[][] EnglishClosingCourtesies = [["please"], ["for", "me"], ["right", "now"], ["now"], ["there"], ["too"], ["again"], ["thanks"], ["thank", "you"]];
 
     private static readonly HashSet<string> Explaining = ["explica", "explique", "explicar"];
 
     private static string WithoutOpening(string text)
     {
         if (Remainder(text, OpeningCourtesies) is not { } rest) return text;
-        return Words(text) is ["me", var verb, ..] && Explaining.Contains(verb) ? text : WithoutOpening(rest);
+        return !IsEnglish && Words(text) is ["me", var verb, ..] && Explaining.Contains(verb) ? text : WithoutOpening(rest);
     }
 
-    private static readonly HashSet<string> AfterWhat = ["de", "que", "do", "da", "dos", "das"];
+    private static readonly HashSet<string> AfterWhat = ["de", "que", "do", "da", "dos", "das"], LaterWords = ["after", "before", "once", "when", "until", "unless", "if"];
 
-    internal static bool WaitsForSomething(string[] said) => said.Index().Any(item => item.Item == "depois"
+    internal static bool WaitsForSomething(string[] said) => IsEnglish ? said.Any(LaterWords.Contains) : said.Index().Any(item => item.Item == "depois"
         && (item.Index + 1 < said.Length ? AfterWhat.Contains(said[item.Index + 1]) : item.Index > 0 && said[item.Index - 1] != "e"));
 
     private static string WithoutCourtesy(string text)
     {
         List<string> spoken = [.. SplitAtSpaces(WithoutOpening(text.Trim(EdgePunctuation)))];
         if (spoken is not [var verb, ..] || PlainWord(verb) != "explica")
-            while (MiddleCourtesies.FirstOrDefault(phrase => spoken.Count > phrase.Length + 1 && spoken.Skip(1).Take(phrase.Length).Select(PlainWord).SequenceEqual(phrase)) is { } phrase)
+            while (ByLanguage(MiddleCourtesies, EnglishMiddleCourtesies).FirstOrDefault(phrase => spoken.Count > phrase.Length + 1 && spoken.Skip(1).Take(phrase.Length).Select(PlainWord).SequenceEqual(phrase)) is { } phrase)
                 spoken.RemoveRange(1, phrase.Length);
-        return WithoutEnd([["por", "favor"]], string.Join(' ', spoken));
+        return WithoutEnd(ByLanguage<string[][]>([["por", "favor"]], [["please"]]), string.Join(' ', spoken));
     }
 
-    internal static string WithoutTail(string text) => WithoutEnd(ClosingCourtesies, text);
+    internal static string WithoutTail(string text) => WithoutEnd(ByLanguage(ClosingCourtesies, EnglishClosingCourtesies), text);
+
+    internal static string[] Labels(string saidAs) =>
+        IsEnglish ? [.. new[] { saidAs, WithoutTail(saidAs) }.SelectMany(name => new[] { name, WithoutEnglishNoun(name) })] : [saidAs, WithoutTail(saidAs)];
 
     private static string WithoutEnd(string[][] phrases, string text)
     {

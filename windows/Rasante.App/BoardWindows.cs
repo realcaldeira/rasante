@@ -29,14 +29,25 @@ internal sealed class BoardWindows : ICanvas
     {
         ButtonLook look = Ink.IsHighContrast ? new(SystemColors.ControlBrush, SystemColors.ControlTextBrush, SystemColors.WindowTextBrush, SystemColors.WindowTextBrush)
             : new(Ink.Solid(9, 41, 51), Brushes.White, Ink.Solid(255, 255, 255, 0.35), Brushes.White);
-        button = new("×  Limpar", look with { Height = ButtonHeight, Radius = ButtonHeight / 2, FontSize = 14, Side = 15 }, () => board!.Clear()) { Focusable = false };
-        System.Windows.Automation.AutomationProperties.SetName(button, "Limpar os desenhos da tela");
-        button.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
-        buttonWindow = new("Limpar os desenhos do Rasante", button) { TakesClicks = true };
+        button = new("", look with { Height = ButtonHeight, Radius = ButtonHeight / 2, FontSize = 14, Side = 15 }, () => board!.Clear()) { Focusable = false };
+        Name();
+        buttonWindow = new(() => Tr("Limpar os desenhos do Rasante", "Clear Rasante's drawings"), button) { TakesClicks = true };
         var start = Stopwatch.GetTimestamp();
         board = new(() => screens, NoteLook.Measure, () => Stopwatch.GetElapsedTime(start), (button.DesiredSize.Width, ButtonHeight));
         board.Changed += Paint;
-        Surroundings.Changed += () => screens = Native.Screens;
+        Surroundings.Changed += () =>
+        {
+            screens = Native.Screens;
+            Name();
+            board.Button = (button.DesiredSize.Width, ButtonHeight);
+        };
+    }
+
+    private void Name()
+    {
+        button.Title = Tr("×  Limpar", "×  Clear");
+        System.Windows.Automation.AutomationProperties.SetName(button, Tr("Limpar os desenhos da tela", "Clear the drawings on the screen"));
+        button.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
     }
 
     /// <summary>Onde há texto na tela, para a nota não ficar em cima.</summary>
@@ -120,7 +131,7 @@ internal sealed class BoardWindows : ICanvas
     private static (Overlay, ItemView) Create()
     {
         ItemView view = new();
-        return (new("Desenho do Rasante", view) { Painted = view.Painted }, view);
+        return (new(() => Tr("Desenho do Rasante", "Rasante drawing"), view) { Painted = view.Painted }, view);
     }
 
     private static PixelRect Rounded(Area area)

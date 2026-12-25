@@ -193,7 +193,7 @@ public sealed class Conversation : ICompanion
     public void Called()
     {
         attentiveUntil = Clock.Now + attention;
-        if (IsFree) display.Show("Pode falar.", TimeSpan.FromSeconds(2));
+        if (IsFree) display.Show(Tr("Pode falar.", "Go ahead, I'm listening."), TimeSpan.FromSeconds(2));
     }
 
     public void Wrote(string text)
@@ -231,7 +231,7 @@ public sealed class Conversation : ICompanion
         var isRefusal = heard.Readings.Any(reading => reading.HasNo) || IsStop(heard);
         var answer = isRefusal ? false : HandsFree.SpokenAnswer(heard, ActiveQuestion);
         if (answer == false || answer == true && voiceSince - askedAt > QuickestReply) display.AnswerQuestion(answer == true);
-        else if (ActiveQuestion != "") display.RepeatQuestion($"Não entendi. {ActiveQuestion} Diga “sim, pode” ou “não”.");
+        else if (ActiveQuestion != "") display.RepeatQuestion(Tr($"Não entendi. {ActiveQuestion} Diga “sim, pode” ou “não”.", $"I didn't get that. {ActiveQuestion} Say “yes, go ahead” or “no”."));
     }
 
     private bool IsStop(Heard heard) => parser.Stops(heard) || IsWorking && HandsFree.SoundsLikeStop(heard);
@@ -243,7 +243,7 @@ public sealed class Conversation : ICompanion
             if (Running is null && headStart is null && !IsWaitingForAnswer && watches.Count > 0)
             {
                 ForgetWatches();
-                display.Show("Parei de olhar.", TimeSpan.FromSeconds(2));
+                display.Show(Tr("Parei de olhar.", "I stopped watching."), TimeSpan.FromSeconds(2));
             }
             Interrupt();
             return;
@@ -268,7 +268,7 @@ public sealed class Conversation : ICompanion
         {
             followUps.Add(request.Heard);
             current += $" · {Best(request.Heard)}";
-            if (followUps.IsPaused) ShowPaused(); else Tell("Ajustando");
+            if (followUps.IsPaused) ShowPaused(); else Tell(Tr("Ajustando", "Adjusting"));
             return;
         }
         Enqueue(request);
@@ -300,7 +300,7 @@ public sealed class Conversation : ICompanion
                 openQuestion = null;
                 current = Best(request.Heard);
                 var ending = Routines().Where(routine => routine.Key == name).ToArray() is [var routine] && name != ""
-                    ? await Trace.With(measured, () => engine.RunRoutine(routine, cancel)) : new Outcome.Failed("Não reconheci a rotina. Confira o nome nos ajustes.");
+                    ? await Trace.With(measured, () => engine.RunRoutine(routine, cancel)) : new Outcome.Failed(Tr("Não reconheci a rotina. Confira o nome nos ajustes.", "I didn't recognize that routine. Check its name in the settings."));
                 OnMeasure(measured.Finish(ending));
                 OnRest();
                 Report(ending, request.Heard);
@@ -346,7 +346,7 @@ public sealed class Conversation : ICompanion
         if (heard.Readings is not [{ Text: var command }, ..] || parser.Sequence(command).Count > 0) return;
         switch (parser.Parse(command))
         {
-            case Step.OpenApp(var app): OnLocalStep($"Abre {app}"); break;
+            case Step.OpenApp(var app): OnLocalStep(Tr($"Abre {app}", $"Open {app}")); break;
             case Step.Scroll: OnLocalStep(command); break;
         }
     }
@@ -361,7 +361,7 @@ public sealed class Conversation : ICompanion
         _ = Expire(answered.Token);
         askedAt = Clock.Now;
         ActiveQuestion = question;
-        var answer = await display.Ask(IsListening ? $"{question} Diga “sim, pode” ou “não”." : question);
+        var answer = await display.Ask(IsListening ? Tr($"{question} Diga “sim, pode” ou “não”.", $"{question} Say “yes, go ahead” or “no”.") : question);
         ActiveQuestion = "";
         answered.Cancel();
         Log.Write("pedido", $"pergunta respondida em {Log.Milliseconds(Clock.Now - askedAt)}: {(answer ? "true" : "false")}");
@@ -418,7 +418,7 @@ public sealed class Conversation : ICompanion
         return Task.CompletedTask;
     }
 
-    private void ShowPaused() => display.Caption($"{current}\nPausado. Diga “continua” ou “para”.", CaptionKind.Working, null);
+    private void ShowPaused() => display.Caption(Tr($"{current}\nPausado. Diga “continua” ou “para”.", $"{current}\nPaused. Say “continue” or “stop”."), CaptionKind.Working, null);
 
     public Task StopWatching()
     {
@@ -440,7 +440,7 @@ public sealed class Conversation : ICompanion
     {
         // A mão da pessoa no mouse agora faz parte.
         OnRest();
-        Tell("Sua vez. Eu espero");
+        Tell(Tr("Sua vez. Eu espero", "Your turn. I'll wait"));
         display.TurnPage();
         return Task.CompletedTask;
     }
@@ -456,7 +456,7 @@ public sealed class Conversation : ICompanion
         var stop = new CancellationTokenSource();
         watches.Add((watch, stop));
         ShowWatches();
-        display.Show($"De olho. Aviso quando {watch.Goal}.", TimeSpan.FromSeconds(4));
+        display.Show(Tr($"De olho. Aviso quando {watch.Goal}.", $"Watching. I'll tell you when {watch.Goal}."), TimeSpan.FromSeconds(4));
         await Task.Yield();
         var ending = await engine.KeepWatch(watch, stop.Token);
         if (watches.RemoveAll(one => one.Stop == stop) == 0) return;
@@ -467,8 +467,8 @@ public sealed class Conversation : ICompanion
                 display.Alert(news);
                 if (watch.Then != "") Enqueue(new(new(watch.Then)));
                 break;
-            case WatchEnding.Failed(var reason): display.Alert($"Parei de olhar. {reason}"); break;
-            case WatchEnding.Expired: display.Alert($"Parei de olhar: passaram duas horas sem {watch.Goal}."); break;
+            case WatchEnding.Failed(var reason): display.Alert(Tr($"Parei de olhar. {reason}", $"I stopped watching. {reason}")); break;
+            case WatchEnding.Expired: display.Alert(Tr($"Parei de olhar: passaram duas horas sem {watch.Goal}.", $"I stopped watching: two hours went by without {watch.Goal}.")); break;
         }
     }
 
@@ -479,17 +479,17 @@ public sealed class Conversation : ICompanion
     {
         switch (outcome)
         {
-            case Outcome.Done(""): display.Caption("Feito.", CaptionKind.Done, TimeSpan.FromSeconds(1)); break;
+            case Outcome.Done(""): display.Caption(Tr("Feito.", "Done."), CaptionKind.Done, TimeSpan.FromSeconds(1)); break;
             case Outcome.Done(var summary): display.Show(summary, ReadingTime(summary)); break;
             case Outcome.Asked(var question):
                 // Com a caixa de escrever aberta, a pergunta não aparece, e o que você escreve ali é outro assunto.
                 if (!display.IsTyping) openQuestion = new(question, request);
                 display.Show(question, OpenQuestion.Lifetime);
                 break;
-            case Outcome.Ignored: display.Caption("Não era comigo.", CaptionKind.Done, TimeSpan.FromSeconds(1)); break;
-            case Outcome.Declined: display.Caption("Certo, não fiz.", CaptionKind.Done, TimeSpan.FromSeconds(2)); break;
-            case Outcome.Blocked: display.Show("Nisso eu não mexo: envolve senha.", TimeSpan.FromSeconds(4)); break;
-            case Outcome.Cancelled: display.Caption("Parei.", CaptionKind.Done, TimeSpan.FromSeconds(1)); break;
+            case Outcome.Ignored: display.Caption(Tr("Não era comigo.", "That wasn't for me."), CaptionKind.Done, TimeSpan.FromSeconds(1)); break;
+            case Outcome.Declined: display.Caption(Tr("Certo, não fiz.", "OK, I didn't do it."), CaptionKind.Done, TimeSpan.FromSeconds(2)); break;
+            case Outcome.Blocked: display.Show(Tr("Nisso eu não mexo: envolve senha.", "I don't touch that: it involves a password."), TimeSpan.FromSeconds(4)); break;
+            case Outcome.Cancelled: display.Caption(Tr("Parei.", "Stopped."), CaptionKind.Done, TimeSpan.FromSeconds(1)); break;
             case Outcome.Watching(var watch): Begin(watch); break;
             case Outcome.Failed(var reason): display.Show(reason, TimeSpan.FromSeconds(8)); break;
         }

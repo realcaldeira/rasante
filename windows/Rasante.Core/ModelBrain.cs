@@ -1,10 +1,7 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Text;
 
 namespace Rasante.Core;
 
@@ -14,17 +11,26 @@ public abstract record BrainError
     public sealed record Unauthorized : BrainError;
     public sealed record Refused : BrainError;
     public sealed record Truncated : BrainError;
+    public sealed record Unavailable : BrainError;
+    public sealed record Limit(Provider Provider) : BrainError;
+    public sealed record NoCredit(Provider Provider) : BrainError;
+    public sealed record NotAllowed(Provider Provider) : BrainError;
     public sealed record Http(int Status) : BrainError;
     public sealed record Service(string Kind) : BrainError;
 
     public string Description => this switch
     {
-        MissingKey => "Falta entrar na sua conta. Entre na sua conta pelos Ajustes do Rasante.",
-        Unauthorized => "O login não foi aceito. Entre na sua conta pelos Ajustes do Rasante.",
-        Refused => "O modelo se recusou a fazer isso.",
-        Truncated => "A resposta do modelo veio cortada.",
-        Http(var status) => $"O serviço do modelo respondeu com erro {status}.",
-        Service(var kind) => $"O serviço do modelo falhou ({kind}).",
+        MissingKey => Tr("Falta entrar na sua conta. Entre na sua conta pelos Ajustes do Rasante.", "You need to sign in. Sign in to your account in Rasante Settings."),
+        Unauthorized => Tr("O login não foi aceito. Entre na sua conta pelos Ajustes do Rasante.", "Your sign-in wasn't accepted. Sign in to your account in Rasante Settings."),
+        Refused => Tr("O modelo se recusou a fazer isso.", "The model refused to do that."),
+        Truncated => Tr("A resposta do modelo veio cortada.", "The model's reply was cut off."),
+        Unavailable => Tr("A sua conta não tem acesso a esse modelo. Escolha outro nos Ajustes do Rasante.", "Your account doesn't have access to this model. Choose another one in Rasante Settings."),
+        Limit(var provider) => Tr($"O limite do {provider.Name} acabou por agora. Espere um pouco ou escolha outra IA nos Ajustes do Rasante.", $"You've reached your {provider.Name} limit for now. Wait a while or choose another AI in Rasante Settings."),
+        NoCredit(var provider) => Tr($"A sua conta do {provider.Name} está sem créditos. Coloque créditos nela ou escolha outra IA nos Ajustes do Rasante.", $"Your {provider.Name} account is out of credits. Add credits or choose another AI in Rasante Settings."),
+        NotAllowed(var provider) => Tr($"O {provider.Name} não deixa usar esta conta aqui. Escolha outra IA nos Ajustes do Rasante.", $"{provider.Name} doesn't allow this account to be used here. Choose another AI in Rasante Settings."),
+        Http(429) => Tr("Foram pedidos demais em pouco tempo. Espere um minuto e tente de novo.", "That was too many requests in a short time. Wait a minute and try again."),
+        Http(var status) => Tr($"O serviço do modelo respondeu com erro {status}.", $"The model service answered with error {status}."),
+        Service(var kind) => Tr($"O serviço do modelo falhou ({kind}).", $"The model service failed ({kind})."),
         _ => "",
     };
 }
@@ -50,61 +56,72 @@ public abstract record Credential
 /// <summary>Manda o pedido e devolve a resposta linha por linha, conforme ela chega.</summary>
 public delegate Task<(int Status, IAsyncEnumerable<string> Lines)> Transport(HttpRequestMessage request, CancellationToken cancel);
 
-/// <summary>Pede o plano ao Claude e entrega cada passo assim que a linha dele termina de chegar.</summary>
+/// <summary>Pede o plano à IA e entrega cada passo assim que a linha dele termina de chegar.</summary>
 /// <param name="credential">Chamada fora da thread da interface, como onRejected.</param>
 /// <param name="onRejected">Avisa que o acesso não foi aceito, para ele não ser usado de novo.</param>
-public sealed class ClaudeBrain(Func<Task<Credential?>> credential, Transport? transport = null, Func<Task>? onRejected = null, Func<string>? owner = null, Route? route = null, TimeSpan? renewal = null) : IBrain
+public sealed class ModelBrain(Func<Task<Credential?>> credential, Transport? transport = null, Func<Task>? onRejected = null, Func<string>? owner = null, Route? route = null, TimeSpan? renewal = null,
+    Provider provider = Provider.Claude, string? chosen = null) : IBrain
 {
     internal const int MostWaits = 3;
+    private const int LongestError = 20_000;
     private readonly Transport transport = transport ?? Send;
     private readonly TimeSpan renewal = renewal ?? TimeSpan.FromMilliseconds(400);
+    private readonly Route? route = provider == Provider.Claude ? route : null;
 
     public IAsyncEnumerable<PlanLine> Plan(BrainRequest request, CancellationToken cancel = default)
     {
         var trace = Trace.Current;
+        if (provider.CountsInThousandths) request = request.InThousandths();
         return EagerStream.Start<PlanLine>(async (deliver, stop) =>
         {
             var start = Clock.Now;
-            var call = new ModelCall(Model(request));
+            var wire = provider.Wire;
+            var call = new ModelCall(chosen ?? provider.ModelFor(TierOf(request)));
             var place = trace?.Open(call) ?? 0;
             var letters = 0;
             try
             {
-                var (model, lines) = await Answer(request, stop);
+                var (model, access, lines) = await Answer(request, wire, stop);
+                call = call with { Model = model, IsInPlan = provider == Provider.ChatGPT && access is Credential.Token ? true : null };
                 var parser = new PlanParser(request.Snapshot.Elements, request.Photos, [request.Utterance, .. request.OtherReading is { } other ? [other] : (string[])[], .. request.Later]);
+                var hasEnded = false;
                 await foreach (var line in lines.WithCancellation(stop))
                 {
-                    if (Read(line) is not { } received) continue;
-                    letters += received.Delta?.Text?.Length ?? 0;
+                    if (wire.Received(line) is not { } received) continue;
+                    letters += received.Text?.Length ?? 0;
                     call = Updated(call, received, letters, Clock.Now - start);
                     trace?.Update(place, call);
-                    if (Text(received) is { } text)
+                    if (received.Failure is { } failure) throw new BrainException(failure);
+                    hasEnded |= received.IsLast;
+                    if (received.Text is { } text)
                         foreach (var step in parser.Feed(text)) deliver(step);
                 }
+                if (wire.AnnouncesTheEnd && !hasEnded) throw new BrainException(new BrainError.Truncated());
                 foreach (var step in parser.Finish()) deliver(step);
                 if (route?.IsDue(model) == true) _ = Task.Run(() => FindRoute(model), CancellationToken.None);
             }
-            finally { trace?.Update(place, call); }
+            finally
+            {
+                trace?.Update(place, call);
+                Log.Write("consumo", $"entrada {call.Usage.Input}, lida do cache {call.Usage.CacheRead}, gravada nele {call.Usage.CacheWrite}");
+            }
         }, cancel);
     }
 
     private const int LettersPerToken = 3;
 
-    private static ModelCall Updated(ModelCall call, Event received, int letters, TimeSpan time)
+    private static ModelCall Updated(ModelCall call, Received received, int letters, TimeSpan time)
     {
-        call = call with { Total = time.TotalMilliseconds };
-        if (received.Message?.Usage is { } first)
-            call = call with { Usage = new(first.InputTokens ?? 0, 0, first.CacheReadInputTokens ?? 0, first.CacheCreationInputTokens ?? 0) };
-        if (received.Delta?.Text is not null)
-            call = call with { FirstToken = call.FirstToken ?? call.Total, Usage = call.Usage with { Output = letters / LettersPerToken } };
-        return received.Usage?.OutputTokens is { } output ? call with { Usage = call.Usage with { Output = output } } : call;
+        call = call with { Total = time.TotalMilliseconds, Usage = received.Usage ?? call.Usage };
+        if (received.Text is not null) call = call with { FirstToken = call.FirstToken ?? call.Total, Usage = call.Usage with { Output = letters / LettersPerToken } };
+        return received.Output is { } output ? call with { Usage = call.Usage with { Output = output } } : call;
     }
 
     /// <summary>Um acesso que venceu, uma conexão que caiu ou um tropeço do serviço não derrubam o pedido: antes do primeiro passo, dá para tentar de novo.</summary>
-    private async Task<(string Model, IAsyncEnumerable<string> Lines)> Answer(BrainRequest request, CancellationToken stop)
+    private async Task<(string Model, Credential Access, IAsyncEnumerable<string> Lines)> Answer(BrainRequest request, IWire wire, CancellationToken stop)
     {
         Credential? rejected = null;
-        var hasStumbled = false;
+        bool hasStumbled = false, isHeldBack = false;
         var waits = 0;
         while (true)
         {
@@ -117,33 +134,49 @@ public sealed class ClaudeBrain(Func<Task<Credential?>> credential, Transport? t
                 if (onRejected is not null) await onRejected();
                 continue;
             }
-            var model = Model(request);
+            var tier = TierOf(request);
+            var model = chosen ?? provider.ModelFor(isHeldBack ? Tier.Quick : tier);
             try
             {
-                var (status, lines) = await transport(UrlRequest(request, access, owner?.Invoke() ?? "", route?.Opening(model) ?? ""), stop);
-                switch (status)
+                var (status, lines) = await transport(wire.UrlRequest(BriefingOf(request, provider, model, owner?.Invoke() ?? "", route?.Opening(model) ?? ""), access), stop);
+                if (status == 200) return (model, access, lines);
+                switch (wire.Error(status, await Words(lines, stop)))
                 {
-                    case 200: return (model, lines);
-                    case 401:
+                    case BrainError.Unauthorized:
                         if (onRejected is not null) await onRejected();
                         if (rejected is not null) throw new BrainException(new BrainError.Unauthorized());
                         rejected = access;
                         break;
-                    case 404 when model == PromptModel:
+                    case BrainError.Unavailable when chosen is null && tier == Tier.Prompt && provider.ModelFor(Tier.Steady) != model:
                         request = request.InDoubt();
                         break;
-                    case >= 500 when !hasStumbled:
+                    case BrainError.Unavailable when chosen is null && provider.ModelFor(Tier.Quick) != model:
+                        isHeldBack = true;
+                        break;
+                    case BrainError.Http(>= 500) when !hasStumbled:
                         hasStumbled = true;
                         await Task.Delay(300, stop);
                         break;
-                    default: throw new BrainException(new BrainError.Http(status));
+                    case var error: throw new BrainException(error);
                 }
             }
             catch (HttpRequestException) when (!hasStumbled) { hasStumbled = true; }
         }
     }
 
-    public Task FindRoute(TimeSpan? at = null) => FindRoute(FastModel, at);
+    private static async Task<string> Words(IAsyncEnumerable<string> lines, CancellationToken stop)
+    {
+        StringBuilder words = new();
+        try
+        {
+            await foreach (var line in lines.WithCancellation(stop).ConfigureAwait(false))
+                if (words.Append(line).Append('\n').Length >= LongestError) break;
+        }
+        catch (Exception error) when (error is HttpRequestException or TimeoutException) { }
+        return words.ToString();
+    }
+
+    public Task FindRoute(TimeSpan? at = null) => FindRoute(provider.ModelFor(Tier.Quick), at);
 
     private async Task FindRoute(string model, TimeSpan? at = null)
     {
@@ -153,42 +186,13 @@ public sealed class ClaudeBrain(Func<Task<Credential?>> credential, Transport? t
             var start = Clock.Now;
             try
             {
-                var (status, lines) = await transport(Probe(model, opening, access), CancellationToken.None);
+                var (status, lines) = await transport(new ClaudeWire().Probe(model, Common(model == provider.ModelFor(Tier.Quick), opening), access), CancellationToken.None);
                 if (status != 200) return null;
                 await foreach (var _ in lines) { }
                 return Clock.Now - start;
             }
             catch { return null; }
         });
-    }
-
-    private sealed record Event(Message? Message, Usage? Usage, Delta? Delta, Failure? Error);
-    private sealed record Delta(string? Type, string? Text, string? StopReason);
-    private sealed record Failure(string Type);
-    private sealed record Message(Usage? Usage);
-    private sealed record Usage(int? InputTokens, int? CacheReadInputTokens, int? CacheCreationInputTokens, int? OutputTokens);
-
-    private static Event? Read(string eventLine)
-    {
-        if (!eventLine.StartsWith("data:", StringComparison.Ordinal)) return null;
-        try { return JsonSerializer.Deserialize<Event>(eventLine.AsSpan("data:".Length), Json); }
-        // A mensagem do JsonException é em inglês e técnica, e esta aparece para a pessoa.
-        catch (JsonException) { throw new BrainException(new BrainError.Service("resposta ilegível")); }
-    }
-
-    /// <summary>O pedaço de texto que uma linha do fluxo traz, se trouxer.</summary>
-    private static string? Text(Event received)
-    {
-        if (received.Error is { } failure) throw new BrainException(new BrainError.Service(failure.Type));
-        if (received.Message?.Usage is { } usage)
-            Log.Write("consumo", $"entrada {usage.InputTokens ?? 0}, lida do cache {usage.CacheReadInputTokens ?? 0}, gravada nele {usage.CacheCreationInputTokens ?? 0}");
-        return received.Delta switch
-        {
-            { StopReason: "refusal" } => throw new BrainException(new BrainError.Refused()),
-            { StopReason: "max_tokens" } => throw new BrainException(new BrainError.Truncated()),
-            { Type: "text_delta", Text: var text } => text,
-            _ => null,
-        };
     }
 
     /// <summary>Quanto esperar sem chegar nada. É o tempo sem resposta, e não o da resposta inteira.</summary>
@@ -205,12 +209,12 @@ public sealed class ClaudeBrain(Func<Task<Credential?>> credential, Transport? t
     private static Task<HttpResponseMessage> AwayFromTheScreen(Func<Task<HttpResponseMessage>> send) => Task.Run(send);
 
     /// <summary>Deixa a conexão aberta enquanto a pessoa ainda fala. Não manda chave nem conteúdo.</summary>
-    public static async Task WarmUp()
+    public static async Task WarmUp(Provider provider = Provider.Claude)
     {
         try
         {
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            using var request = new HttpRequestMessage(HttpMethod.Head, "https://api.anthropic.com/") { Version = HttpVersion.Version20 };
+            using var request = new HttpRequestMessage(HttpMethod.Head, provider.Home) { Version = HttpVersion.Version20 };
             using var response = await AwayFromTheScreen(() => Client.SendAsync(request, limit.Token)).ConfigureAwait(false);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException) { }
@@ -223,9 +227,20 @@ public sealed class ClaudeBrain(Func<Task<Credential?>> credential, Transport? t
     {
         var response = await Reachable(stop => AwayFromTheScreen(() => client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stop)), longestSilence, cancel).ConfigureAwait(false);
         if (response.IsSuccessStatusCode) return ((int)response.StatusCode, Lines(response, longestSilence, cancel));
-        // Ninguém lê o corpo de um erro, e uma resposta largada prenderia a conexão.
-        response.Dispose();
-        return ((int)response.StatusCode, AsyncEnumerable.Empty<string>());
+        var said = await Words(Lines(response, longestSilence, cancel), cancel).ConfigureAwait(false);
+        return ((int)response.StatusCode, said.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToAsyncEnumerable());
+    }
+
+    public static async Task<(int Status, string Body)> Fetch(HttpRequestMessage request, CancellationToken cancel = default)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        limit.CancelAfter(LongestSilence);
+        try
+        {
+            using var response = await AwayFromTheScreen(() => Client.SendAsync(request, limit.Token)).ConfigureAwait(false);
+            return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(limit.Token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException error) when (!cancel.IsCancellationRequested) { throw new HttpRequestException(Tr("O serviço demorou demais para responder.", "The service took too long to answer."), error); }
     }
 
     private static async IAsyncEnumerable<string> Lines(HttpResponseMessage response, TimeSpan longestSilence, [EnumeratorCancellation] CancellationToken cancel)
@@ -241,122 +256,74 @@ public sealed class ClaudeBrain(Func<Task<Credential?>> credential, Transport? t
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(longestSilence);
         try { return await work(limit.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException error) when (!cancel.IsCancellationRequested) { throw new TimeoutException("O serviço do modelo demorou demais para responder.", error); }
-        catch (Exception error) when (error is HttpRequestException or IOException) { throw new HttpRequestException("Não consegui falar com o serviço do modelo. Confira a internet.", error); }
+        catch (OperationCanceledException error) when (!cancel.IsCancellationRequested) { throw new TimeoutException(Tr("O serviço do modelo demorou demais para responder.", "The model service took too long to answer."), error); }
+        catch (Exception error) when (error is HttpRequestException or IOException) { throw new HttpRequestException(Tr("Não consegui falar com o serviço do modelo. Confira a internet.", "I couldn't reach the model service. Check your internet."), error); }
     }
 
-    private const string FastModel = "claude-haiku-5-5";
-    /// <summary>Conduz as tarefas longas. Custa mais que o rápido, mas se perde menos e por isso termina antes.</summary>
-    private const string SteadyModel = "claude-sonnet-5-6";
-    private const string PromptModel = "claude-sonnet-5-5";
-    private const string StrongModel = "claude-opus-5-6";
-    private static readonly Dictionary<string, int> Compared = new() { [FastModel] = Route.Openings.Count, [PromptModel] = 4 };
+    private static readonly Dictionary<string, int> Compared = new() { [Provider.Claude.ModelFor(Tier.Quick)] = Route.Openings.Count, [Provider.Claude.ModelFor(Tier.Prompt)] = 4 };
     /// <summary>A partir de quantas telas uma tarefa é longa.</summary>
     private const int ManyScreens = 1;
 
-    private static readonly JsonSerializerOptions Json = new()
+    internal static Tier TierOf(BrainRequest request) =>
+        request.Failures > 0 ? Tier.Strong
+        : request.Screens < ManyScreens && !request.IsBeyondTheScreen() && !request.IsAboutTheWholeList() && request.Claim is null && !request.NamesTheThingFirst() ? Tier.Quick
+        : request.IsInDoubt ? Tier.Steady : Tier.Prompt;
+
+    internal static string Model(BrainRequest request) => Provider.Claude.ModelFor(TierOf(request));
+
+    internal static HttpRequestMessage UrlRequest(BrainRequest request, Credential credential, string owner = "", string opening = "", DateTime? now = null) =>
+        new ClaudeWire().UrlRequest(BriefingOf(request, Provider.Claude, Model(request), owner, opening, now), credential);
+
+    private static Briefing BriefingOf(BrainRequest request, Provider provider, string model, string owner, string opening, DateTime? now = null) => new(
+        model, TierOf(request) == Tier.Quick && request.Screens == 0,
+        [.. Guide(request, opening).Select(passage => passage with { Text = InLanguage(passage.Text) }), .. provider.CountsInThousandths && request.Photos.Count > 0 ? [new Passage(Thousandths)] : (Passage[])[]],
+        [.. Pictures(request, !provider.CountsInThousandths), .. request.Watching is null ? [new Part.Words(Context(request, owner, now ?? DateTime.Now) + Screen(request))] : (Part[])[], new Part.Words(Spoken(request))]);
+
+    private const string EnglishSpeaker = """
+        - The user speaks English, and so do you: every word that you write in ask, done, note and name is in English. The Portuguese words in these instructions only show the format, and mean the same for their English counterparts: "não" is "no", "Salvar" is "Save", "falta" is "still left". The labels are always the ones on the screen, and what the user dictates is written just as it was said. The lines of <history> are written by the app itself, in Portuguese.
+        """;
+    private static readonly (string Portuguese, string English)[] Translations =
+    [
+        ("- Write ask and done in Brazilian Portuguese, in one short sentence.", "- Write ask and done in English, in one short sentence.\n" + EnglishSpeaker.ReplaceLineEndings("\n")),
+        ("tells the user in Brazilian Portuguese", "tells the user in English"), ("name says in Portuguese what it is", "name says in English what it is"),
+        ("\"meu nome\" or \"meu telefone\"", "\"my name\" or \"my phone\""), ("as in \"Você quis dizer Filtros?\"", "as in \"Did you mean Filters?\""),
+        ("In a price, \"26 e 40\" is 26,40. In a time, \"5 e meia\" is 5:30.", "In a price, \"twenty six forty\" is 26.40. In a time, \"half past five\" is 5:30."),
+        ("\"ontem\", \"amanhã\" or \"sexta que vem\" is a date such as 14/08/2025", "\"yesterday\", \"tomorrow\" or \"next Friday\" is a date, written the way that field writes them"),
+    ];
+
+    private static string InLanguage(string text) => IsEnglish ? Translations.Aggregate(text, (said, pair) => said.Replace(pair.Portuguese, pair.English)) : text;
+
+    private static Passage Common(bool isFast, string opening) => new(opening + (isFast ? Instructions : FullInstructions), IsKept: true);
+
+    private static Passage[] Guide(BrainRequest request, string opening)
     {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
-    internal static string Model(BrainRequest request) =>
-        request.Failures > 0 ? StrongModel : request.Screens < ManyScreens && !request.IsBeyondTheScreen() && !request.IsAboutTheWholeList() && request.Claim is null && !request.NamesTheThingFirst() ? FastModel : request.IsInDoubt ? SteadyModel : PromptModel;
-
-    private static string? Thinking(string model, BrainRequest request) => model switch
-    {
-        PromptModel => "between_tools",
-        FastModel when request.Screens == 0 => "disabled",
-        _ => null,
-    };
-
-    internal static HttpRequestMessage UrlRequest(BrainRequest request, Credential credential, string owner = "", string opening = "", DateTime? now = null)
-    {
-        var model = Model(request);
-        var isWatching = request.Watching is not null;
-        return Post(new
-        {
-            // Se o modelo recusar por engano, a própria API repete o pedido em outro.
-            Fallbacks = FallbacksOf(model),
-            MaxTokens = 4096,
-            Messages = new[] { new { Content = (object[])[.. Pictures(request), .. isWatching ? [] : (object[])[Written(Context(request, owner, now ?? DateTime.Now) + Screen(request))], Written(Spoken(request))], Role = "user" } },
-            Model = model,
-            OutputConfig = new { Effort = "low" },
-            Stream = true,
-            System = Guide(request, opening),
-            // Num pedido curto, pensar só atrasa: os acertos são os mesmos. Numa tarefa de várias telas, sem pensar ele parava no meio.
-            Thinking = Thinking(model, request) is { } kind ? new { Type = kind } : null,
-        }, model, credential);
-    }
-
-    private static HttpRequestMessage Probe(string model, string opening, Credential credential) => Post(new
-    {
-        Fallbacks = FallbacksOf(model),
-        MaxTokens = 0,
-        Messages = new[] { new { Content = (object[])[Written("ready")], Role = "user" } },
-        Model = model,
-        OutputConfig = new { Effort = "low" },
-        System = (object[])[Common(model, opening)],
-        Thinking = new { Type = model == PromptModel ? "between_tools" : "disabled" },
-    }, model, credential);
-
-    private static string? FallbacksOf(string model) => model == FastModel ? null : "default";
-
-    private static HttpRequestMessage Post(object body, string model, Credential credential)
-    {
-        var message = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages")
-        {
-            Version = HttpVersion.Version20,
-            Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body, Json)) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } },
-        };
-        message.Headers.Add("anthropic-version", "2026-10-21");
-        switch (credential)
-        {
-            case Credential.ApiKey(var key): message.Headers.Add("x-api-key", key); break;
-            case Credential.Token(var token): message.Headers.Authorization = new("Bearer", token); break;
-        }
-        if (FallbacksOf(model) is not null) message.Headers.Add("anthropic-beta", "server-side-fallback-2026-07-01");
-        return message;
-    }
-
-    private static object Common(string model, string opening) => Kept(opening + (model == FastModel ? Instructions : FullInstructions));
-
-    private static object[] Guide(BrainRequest request, string opening)
-    {
-        if (request.Watching is not null) return [Written(WatchInstructions)];
-        var model = Model(request);
-        var isFast = model == FastModel;
+        if (request.Watching is not null) return [new(WatchInstructions)];
+        var isFast = TierOf(request) == Tier.Quick;
         (bool IsNeeded, string Text)[] topics =
         [
             (isFast && request.IsAboutScrolling(), FarInstructions), (isFast && request.IsAboutDays(), DatedInstructions),
             (!isFast && request.IsAboutPlaces(), CountedInstructions), (!isFast && request.IsAboutWhoever(), ConditionalInstructions), (request.IsAboutCopying(), CopiedInstructions),
             (request.IsAboutAmounts(), AmountInstructions), (request.HasPageToFinish, FinishingInstructions), (request.Soundalikes().Count > 0, MisheardInstructions), (request.AskedOwnData() is not null, OwnedInstructions),
         ];
-        return [Common(model, opening), .. request.IsAboutShowing() ? [Kept(ShowInstructions)] : (object[])[], .. topics.Where(topic => topic.IsNeeded).Select(topic => Written(topic.Text))];
+        return [Common(isFast, opening), .. request.IsAboutShowing() ? [new(ShowInstructions, IsKept: true)] : (Passage[])[], .. topics.Where(topic => topic.IsNeeded).Select(topic => new Passage(topic.Text))];
     }
-
-    private static object Kept(string text) => new { CacheControl = new { Type = "ephemeral" }, Text = text, Type = "text" };
-
-    private static object Written(string text) => new { Text = text, Type = "text" };
 
     private static readonly string[] Weekdays = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 
+    private static string Today(DateTime now) => IsEnglish ? now.ToString("dddd, MMMM d, yyyy", CultureInfo.InvariantCulture)
+        : string.Create(CultureInfo.InvariantCulture, $"{Weekdays[(int)now.DayOfWeek]}, {now:dd/MM/yyyy}");
+
     private static string Context(BrainRequest request, string owner, DateTime now)
     {
-        var today = request.IsAboutDays() || Model(request) != FastModel ? string.Create(CultureInfo.InvariantCulture, $"<today>\n{Weekdays[(int)now.DayOfWeek]}, {now:dd/MM/yyyy}\n</today>\n") : "";
+        var today = request.IsAboutDays() || TierOf(request) != Tier.Quick ? $"<today>\n{Today(now)}\n</today>\n" : "";
         return today + (request.AskedOwnData() == OwnData.Name && owner != "" ? $"<user>\n{Snapshot.Tamed(owner)}\n</user>\n" : "");
     }
 
-    /// <summary>Melhor um erro do que uma foto encolhida lá: os pontos sairiam todos do lugar.</summary>
-    private static object Picture(ScreenPhoto photo) =>
-        new { Source = new { Data = photo.Jpeg, MediaType = "image/jpeg", Type = "base64" }, Transformations = new { OversizedImage = "error" }, Type = "image" };
-
-    private static IEnumerable<object> Pictures(BrainRequest request) =>
+    private static IEnumerable<Part> Pictures(BrainRequest request, bool countsPixels) =>
     [
-        .. request.Frames.SelectMany(frame => (object[])[Written(string.Create(CultureInfo.InvariantCulture, $"{frame.Age:0.0} seconds ago:")), Picture(frame.Photo)]),
-        .. request.Photos.SelectMany((photo, index) => (object[])
-            [Written($"Screen {index + 1}, {(photo.ShowsMouse ? "a close-up of a part of the other, " : photo.IsCloseUp ? "the close-up you asked for, as sharp as it gets, " : "")}{photo.Width}x{photo.Height} pixels:"), Picture(photo)]),
+        .. request.Frames.SelectMany(frame => (Part[])[new Part.Words(string.Create(CultureInfo.InvariantCulture, $"{frame.Age:0.0} seconds ago:")), new Part.Picture(frame.Photo)]),
+        .. request.Photos.SelectMany((photo, index) => (Part[])
+            [new Part.Words($"Screen {index + 1}, {(photo.ShowsMouse ? "a close-up of a part of the other, " : photo.IsCloseUp ? "the close-up you asked for, as sharp as it gets, " : "")}{(countsPixels ? $"{photo.Width}x{photo.Height} pixels" : "places from 0 to 1000")}:"), new Part.Picture(photo)]),
     ];
 
     /// <summary>Onde um lugar da tela aparece nas fotos. As de perto não contam: a tela inteira já o mostra.</summary>
@@ -395,7 +362,7 @@ public sealed class ClaudeBrain(Func<Task<Credential?>> credential, Transport? t
     private static string Screen(BrainRequest request)
     {
         string?[] spoken = [request.Utterance, request.OtherReading, request.Pending?.Request, request.Pending?.Question, .. request.Later, .. request.LeansOnTheLast() ? request.Recent.TakeLast(1) : []];
-        var isFast = Model(request) == FastModel;
+        var isFast = TierOf(request) == Tier.Quick;
         string Line(ScreenElement item) => request.Snapshot.Line(item) + (isFast && request.Leaves(item) ? " (left to the user)" : "");
         var closest = request.Snapshot.Closest(spoken.OfType<string>()).Select(Line).ToArray();
         return $"<screen>\n{request.Snapshot.OutlineOf(Line)}\n</screen>" + (closest.Length == 0 ? "" : $"\n<closest>\n{string.Join('\n', closest)}\n</closest>") + SoundsLike(request);
@@ -421,6 +388,8 @@ public sealed class ClaudeBrain(Func<Task<Credential?>> credential, Transport? t
         var note = request.StillShowsWhatWasClicked() ? "\n<note>\nThe last line of <history> was done for this <request>, and the screen changed. If that was all they asked, answer only with done.\n</note>" : "";
         return $"{recent}{pending}{earlier}{done}{finished}{Drawn(request)}{Mouse(request)}{pictures}<request>\n{request.Left ?? request.Utterance}\n</request>{other}{later}{note}";
     }
+
+    private const string Thousandths = "Every place in a picture is [x,y], never [y,x], and is not counted in pixels: x goes from 0 at its left edge to 1000 at its right edge, and y from 0 at its top edge to 1000 at its bottom edge. An area is [left,top,right,bottom].";
 
     /// <summary>Vigiar é outra tarefa: só dizer se já aconteceu.</summary>
     private const string Watchful = """

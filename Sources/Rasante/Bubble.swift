@@ -79,7 +79,7 @@ private final class BubbleView: NSHostingView<CaptionStage> {
     model.level = level
     model.onAnswer = { [weak self] in self?.resolve($0) }
     model.field.font = .systemFont(ofSize: 17)
-    model.field.placeholderString = "abre o Safari"
+    model.field.placeholderString = tr("abre o Safari", "open Safari")
     model.field.isBordered = false
     model.field.drawsBackground = false
     model.field.focusRingType = .none
@@ -300,7 +300,7 @@ private final class BubbleView: NSHostingView<CaptionStage> {
     guard isAsking, id == questionID else { return }
     guard let text else { return resolve(false) }
     if let answer = spokenAnswer(Heard(text), to: prompt) { resolve(answer) }
-    else { repeatQuestion("Responda com sim ou não. \(prompt)") }
+    else { repeatQuestion(tr("Responda com sim ou não. \(prompt)", "Answer yes or no. \(prompt)")) }
   }
 
   /// nil quando a pessoa desiste com Esc.

@@ -13,9 +13,9 @@ struct BothSystemsTests {
 
   @Test func theInstructionsSayTheSame() throws {
     let names = [("the user's Mac", "the user's Windows PC"), ("on this Mac", "on this PC"), ("Finder", "Explorer"), ("cmd+down", "ctrl+end"), ("cmd+", "ctrl+")]
-    let mac = try instructions(in: "Sources/RasanteCore/ClaudeBrain.swift").map { line in names.reduce(line) { $0.replacing($1.0, with: $1.1) } }
+    let mac = try instructions(in: "Sources/RasanteCore/ModelBrain.swift").map { line in names.reduce(line) { $0.replacing($1.0, with: $1.1) } }
     // Só no Windows a legenda e a seta do próprio app podem sair na foto.
-    let windows = try instructions(in: "windows/Rasante.Core/ClaudeBrain.cs").filter { !$0.hasPrefix("- An orange arrow") }
+    let windows = try instructions(in: "windows/Rasante.Core/ModelBrain.cs").filter { !$0.hasPrefix("- An orange arrow") }
     #expect(mac.count == windows.count && mac.count > 40)
     for (one, other) in zip(mac, windows) { #expect(one == other) }
   }

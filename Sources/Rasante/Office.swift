@@ -467,7 +467,7 @@ struct OfficeTask: Sendable {
         if seesScreen { hands.onLook = { try (office.window.contentView ?? NSView()).photo() } }
         if isCrowded { hands.surroundings = { $0.amongOthers() } }
         let asked = OSAllocatedUnfairLock(initialState: 0), drops = task.fault == .droppedConnection
-        let service = DroppingBrain(brain: BrowserSignIn().brain) { asked.withLock { $0 += 1; return drops && $0 == 2 } }
+        let service = DroppingBrain(brain: Accounts().brain(for: Preferences.choice)) { asked.withLock { $0 += 1; return drops && $0 == 2 } }
         let brain = CountingBrain(brain: service, isVerbose: isVerbose), followUps = FollowUps()
         let engine = Engine(parser: ReflexParser(installedApps: []), hands: hands, brain: brain, companion: task.reply.map { FixedReply(isYes: $0) } ?? DeclineAll())
         let trace = Trace(mode: .text)

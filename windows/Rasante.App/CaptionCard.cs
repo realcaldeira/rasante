@@ -4,6 +4,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 
 namespace Rasante.App;
@@ -16,8 +17,9 @@ internal sealed class CaptionCard : Grid
 
     private readonly VoiceLevel level;
     private readonly Grid box = new() { Margin = new(Edge), Opacity = 0 };
-    private readonly Border back = new() { CornerRadius = new(24), BorderThickness = new(1) };
-    private readonly ScaleTransform zoom = new(0.94, 0.94);
+    private readonly Border back = new() { CornerRadius = new(24) }, edge = new() { CornerRadius = new(24), BorderThickness = new(1), IsHitTestVisible = false };
+    private readonly Tide tide;
+    private readonly ScaleTransform zoom = new(0.9, 0.9);
     private readonly StackPanel row = new() { Orientation = Orientation.Horizontal, Margin = new(SideSpace, TopSpace, SideSpace, TopSpace) };
     private readonly Border slot = new() { Width = 26, Height = 26, Margin = new(0, 0, 13, 0), VerticalAlignment = VerticalAlignment.Top };
     private readonly StackPanel column = new();
@@ -29,10 +31,11 @@ internal sealed class CaptionCard : Grid
     };
     private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Margin = new(0, 12, 0, 0) };
     private readonly Border fieldBox = new() { CornerRadius = new(12), Padding = new(12, 8, 12, 8), Margin = new(0, 10, 0, 0), Width = TextWidth };
-    private readonly TextBlock hint = new() { Text = "abre o Edge", FontSize = 17, Opacity = 0.45, IsHitTestVisible = false, Margin = new(2, 0, 0, 0) };
+    private readonly TextBlock hint = new() { FontSize = 17, Opacity = 0.45, IsHitTestVisible = false, Margin = new(2, 0, 0, 0) };
     private Look? look;
-    private Message? said;
+    private Message? said, written;
     private bool? isPlain;
+    private Core.Language language;
 
     /// <summary>true é "Fazer".</summary>
     public event Action<bool>? Answered;
@@ -61,6 +64,7 @@ internal sealed class CaptionCard : Grid
     public CaptionCard(VoiceLevel level)
     {
         this.level = level;
+        tide = new(level);
         box.RenderTransform = zoom;
         Grid inside = new();
         inside.Children.Add(hint);
@@ -76,8 +80,7 @@ internal sealed class CaptionCard : Grid
         row.Children.Add(slot);
         row.Children.Add(column);
         foreach (var part in new UIElement[] { step, buttons, fieldBox }) column.Children.Add(part);
-        box.Children.Add(back);
-        box.Children.Add(new Loose { Child = row, ClipToBounds = true });
+        foreach (var layer in new UIElement[] { back, tide, new Loose { Child = row, ClipToBounds = true }, edge }) box.Children.Add(layer);
         Children.Add(box);
         Corner = Corner.TopRight;
     }
@@ -105,11 +108,14 @@ internal sealed class CaptionCard : Grid
         if (look != message.Look)
         {
             look = message.Look;
+            tide.Look = message.Look;
             slot.Child = Picture(message.Look) is { } picture ? Animate.Enter(picture, IsRevealed ? 200 : 0) : null;
             slot.Visibility = slot.Child is null ? Visibility.Collapsed : Visibility.Visible;
             buttons.Visibility = message.Look == Look.Question ? Visibility.Visible : Visibility.Collapsed;
             fieldBox.Visibility = message.Look == Look.Writing ? Visibility.Visible : Visibility.Collapsed;
         }
+        if (!ReferenceEquals(written, message)) tide.Stir();
+        written = message;
         var texts = Message.Lines(message.Text);
         while (lines.Count > texts.Length)
         {
@@ -160,21 +166,23 @@ internal sealed class CaptionCard : Grid
     public void Reveal(bool isShown)
     {
         if (IsRevealed == isShown) return;
-        IsRevealed = isShown;
-        double time = isShown ? 240 : 160, scale = isShown || !Animate.IsOn ? 1 : 0.94;
-        Animate.To(box, OpacityProperty, isShown ? 1 : 0, time);
-        Animate.To(zoom, ScaleTransform.ScaleXProperty, scale, time);
-        Animate.To(zoom, ScaleTransform.ScaleYProperty, scale, time);
+        IsRevealed = tide.IsAwake = isShown;
+        Animate.To(box, OpacityProperty, isShown ? 1 : 0, isShown ? 200 : 160);
+        foreach (var side in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
+        {
+            if (isShown) Animate.Spring(zoom, side, 1, 340); else Animate.To(zoom, side, Animate.IsOn ? 0.9 : 1, 160);
+        }
     }
 
     /// <summary>As cores do cartão, sempre escuro, ou as do alto contraste. Refeito só quando isso muda.</summary>
     private void Dress()
     {
-        if (isPlain == Ink.IsHighContrast) return;
-        isPlain = Ink.IsHighContrast;
+        if (isPlain == Ink.IsHighContrast && language == Current) return;
+        (isPlain, language, hint.Text) = (Ink.IsHighContrast, Current, Tr("abre o Edge", "open Edge"));
         look = null;
-        back.Background = isPlain == true ? SystemColors.WindowBrush : Ink.Solid(9, 41, 51, 0.95);
-        back.BorderBrush = isPlain == true ? SystemColors.WindowTextBrush : Ink.Solid(255, 255, 255, 0.13);
+        back.Background = isPlain == true ? SystemColors.WindowBrush : Deep;
+        edge.BorderBrush = isPlain == true ? SystemColors.WindowTextBrush : Ink.Solid(255, 255, 255, 0.16);
+        tide.Visibility = isPlain == true ? Visibility.Collapsed : Visibility.Visible;
         back.Effect = isPlain == true ? null : new DropShadowEffect { BlurRadius = 26, ShadowDepth = 5, Direction = 270, Opacity = 0.28, Color = Colors.Black };
         step.Foreground = isPlain == true ? SystemColors.WindowTextBrush : Ink.Solid(184, 227, 235);
         Field.Foreground = Field.CaretBrush = hint.Foreground = TextInk;
@@ -182,16 +190,16 @@ internal sealed class CaptionCard : Grid
         fieldBox.BorderBrush = isPlain == true ? SystemColors.HighlightBrush : null;
         fieldBox.BorderThickness = new(isPlain == true ? 1 : 0);
         ButtonLook main = isPlain == true ? new(SystemColors.HighlightBrush, SystemColors.HighlightTextBrush, SystemColors.WindowTextBrush, SystemColors.WindowTextBrush)
-            : new(Ink.Orange, Ink.OnOrange, null, Brushes.White);
+            : new(Sea.Warmth, Ink.OnOrange, null, Brushes.White);
         ButtonLook other = isPlain == true ? new(SystemColors.ControlBrush, SystemColors.ControlTextBrush, SystemColors.WindowTextBrush, SystemColors.WindowTextBrush)
             : new(Ink.Solid(255, 255, 255, 0.16), Brushes.White, null, Brushes.White);
         TextButton Answer(string title, ButtonLook look, bool isAccepted) =>
             new(title, look with { Height = 32, Radius = 16, FontSize = 14, Side = 17 }, () => Answered?.Invoke(isAccepted));
-        var accept = Answer("Fazer", main, true);
+        var accept = Answer(Tr("Fazer", "Do it"), main, true);
         accept.Margin = new(0, 0, 9, 0);
         buttons.Children.Clear();
         buttons.Children.Add(accept);
-        buttons.Children.Add(Refusal = Answer("Não fazer", other, false));
+        buttons.Children.Add(Refusal = Answer(Tr("Não fazer", "Don't do it"), other, false));
         AllowFocus(false);
     }
 
@@ -205,11 +213,106 @@ internal sealed class CaptionCard : Grid
     {
         Look.Heard => new VoiceBars(level),
         Look.Working => new FlyingArrow(),
-        Look.Done => new GlyphView(Glyph.Done, 24, isPlain == true ? TextInk : Ink.Green, isPlain == true ? SystemColors.WindowBrush : null),
-        Look.Question => new GlyphView(Glyph.Hand, 24, Ink.Orange),
-        Look.Writing => new GlyphView(Glyph.Pencil, 22, Ink.Orange),
+        Look.Done => isPlain == true ? new GlyphView(Glyph.Done, 24, TextInk, SystemColors.WindowBrush) : new DrawnTick(),
+        Look.Question => Waving(new(Glyph.Hand, 24, WarmInk)),
+        Look.Writing => Waving(new(Glyph.Pencil, 22, WarmInk)),
         _ => null,
     };
+
+    private Brush WarmInk => isPlain == true ? TextInk : Sea.Warmth;
+
+    private static readonly Brush Deep = Sea.Down(Color.FromArgb(0xF5, 0x0A, 0x3B, 0x4A), Color.FromArgb(0xF7, 0x05, 0x23, 0x2E));
+
+    private static GlyphView Waving(GlyphView picture)
+    {
+        if (!Animate.IsOn) return picture;
+        RotateTransform turn = new();
+        (picture.RenderTransform, picture.RenderTransformOrigin) = (turn, new(0.5, 0.8));
+        DoubleAnimationUsingKeyFrames wave = new() { Duration = TimeSpan.FromSeconds(0.7), BeginTime = TimeSpan.FromSeconds(0.12) };
+        foreach (var (angle, share) in new[] { (0, 0), (-16, 0.2), (13, 0.42), (-8, 0.62), (4, 0.82), (0, 1.0) }) wave.KeyFrames.Add(new LinearDoubleKeyFrame(angle, KeyTime.FromPercent(share)));
+        turn.BeginAnimation(RotateTransform.AngleProperty, wave);
+        return picture;
+    }
+
+    private sealed class Tide(VoiceLevel level) : LiveDrawing
+    {
+        private const long LongestShow = 3000;
+        private static readonly Color Teal = Color.FromRgb(0x29, 0x8F, 0xA6), Mint = Color.FromRgb(0x80, 0xED, 0xAB);
+        private long since;
+
+        public Look Look
+        {
+            get;
+            set
+            {
+                field = value;
+                InvalidateVisual();
+                Stir();
+            }
+        }
+
+        public bool IsAwake
+        {
+            get;
+            set
+            {
+                field = value;
+                Recheck();
+            }
+        }
+
+        public void Stir()
+        {
+            since = Environment.TickCount64;
+            Recheck();
+        }
+
+        protected override bool Moves => IsAwake && Animate.IsOn && (Look is Look.Heard or Look.Working || Environment.TickCount64 - since < LongestShow);
+
+        protected override void OnRender(DrawingContext context)
+        {
+            if (ActualWidth < 1 || ActualHeight < 1) return;
+            Rect all = new(RenderSize);
+            var color = Look switch { Look.Question or Look.Writing => Sea.EmberColor, Look.Done => Mint, _ => Teal };
+            double time = Animate.IsOn ? Time * (Look == Look.Working ? 2.1 : 1) : 0, voice = Look == Look.Heard ? level.Current : 0;
+            context.PushClip(new RectangleGeometry(all, 24, 24));
+            foreach (var isBack in new[] { true, false })
+            {
+                List<(double, double)> water = [(0, all.Height)];
+                for (var x = 0.0; x <= all.Width + 4; x += 4) water.Add((x, all.Height - Motion.Tide(x, time, voice, isBack)));
+                water.Add((all.Width + 4, all.Height));
+                context.DrawGeometry(Ink.Solid(Sea.Faded(color, isBack ? 0.26 : 0.34)), null, Draw.Polygon(water));
+            }
+            context.Pop();
+        }
+    }
+
+    private sealed class DrawnTick : FrameworkElement
+    {
+        private static readonly DependencyProperty SizeProperty = Drawn("Size"), ShareProperty = Drawn("Share");
+        private static readonly (double, double)[] Line = [(7.5, 13.5), (11.4, 17.4), (18.4, 9.2)];
+        private static readonly Pen Stroke = Draw.Round(Ink.Solid(0x05, 0x2B, 0x33), 2.8);
+
+        private static DependencyProperty Drawn(string name) => DependencyProperty.Register(name, typeof(double), typeof(DrawnTick), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+        public DrawnTick()
+        {
+            Width = Height = 26;
+            Loaded += (_, _) =>
+            {
+                Animate.Spring(this, SizeProperty, 1, 320);
+                Animate.To(this, ShareProperty, 1, 420);
+            };
+        }
+
+        protected override void OnRender(DrawingContext context)
+        {
+            var radius = 13 * Math.Max(0.3, (double)GetValue(SizeProperty));
+            context.DrawEllipse(Sea.Mint, null, new(13, 13), radius, radius);
+            var part = Motion.Part(Line, (double)GetValue(ShareProperty));
+            for (var at = 1; at < part.Length; at++) context.DrawLine(Stroke, new(part[at - 1].X, part[at - 1].Y), new(part[at].X, part[at].Y));
+        }
+    }
 
     /// <summary>Deixa o que está dentro do tamanho que ele precisa, mesmo que por um instante o cartão ainda seja menor.</summary>
     private sealed class Loose : Decorator
@@ -335,7 +438,7 @@ internal sealed class CaptionCard : Grid
             for (var at = 0; at < 4; at++)
             {
                 var tall = Motion.VoiceBar(at, Animate.IsOn ? Time : 0, voice);
-                context.DrawRoundedRectangle(Ink.Orange, null, new(0.75 + at * 6.5, 13 - tall / 2, 4, tall), 2, 2);
+                context.DrawRoundedRectangle(Sea.Warmth, null, new(0.75 + at * 6.5, 13 - tall / 2, 4, tall), 2, 2);
             }
         }
     }
@@ -345,6 +448,6 @@ internal sealed class CaptionCard : Grid
     {
         protected override bool Moves => Animate.IsOn;
 
-        protected override void OnRender(DrawingContext context) => context.DrawGeometry(Ink.Orange, null, Draw.Polygon(Motion.FlyingArrow(Time)));
+        protected override void OnRender(DrawingContext context) => context.DrawGeometry(Sea.Warmth, null, Draw.Polygon(Motion.FlyingArrow(Time)));
     }
 }

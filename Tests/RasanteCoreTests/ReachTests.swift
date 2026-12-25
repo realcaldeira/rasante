@@ -15,7 +15,7 @@ struct ReachTests {
   private static let fast = "claude-haiku-5-5", steady = "claude-sonnet-5-5", strong = "claude-opus-5-6"
 
   private func model(_ said: String, on screen: Snapshot = clients, failures: Int = 0, history: [String] = [], recent: [String] = [], later: [String] = []) -> String {
-    ClaudeBrain.model(for: BrainRequest(utterance: said, snapshot: screen, history: history, failures: failures, later: later, recent: recent))
+    ModelBrain.model(for: BrainRequest(utterance: said, snapshot: screen, history: history, failures: failures, later: later, recent: recent))
   }
 
   @Test(arguments: [
@@ -108,8 +108,8 @@ struct ReachTests {
 
   @Test func anAnswerAWatchOrSomethingToShowStaysWithTheFastModel() {
     let said = "Marca a Elisa Prado como urgente"
-    #expect(ClaudeBrain.model(for: BrainRequest(utterance: said, snapshot: Self.clients, history: [], pending: PendingQuestion(request: "Marca a Elisa", question: "Como?"))) == Self.fast)
-    #expect(ClaudeBrain.model(for: BrainRequest(utterance: said, snapshot: Self.clients, history: [], watching: Watch("a Elisa responder"))) == Self.fast)
+    #expect(ModelBrain.model(for: BrainRequest(utterance: said, snapshot: Self.clients, history: [], pending: PendingQuestion(request: "Marca a Elisa", question: "Como?"))) == Self.fast)
+    #expect(ModelBrain.model(for: BrainRequest(utterance: said, snapshot: Self.clients, history: [], watching: Watch("a Elisa responder"))) == Self.fast)
     #expect(model("\(said) e mostra") == Self.fast)
   }
 

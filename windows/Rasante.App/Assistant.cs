@@ -16,7 +16,7 @@ internal sealed class Assistant : IDisposable
 {
     private static readonly TimeSpan WarmFor = TimeSpan.FromSeconds(30);
 
-    private readonly Preferences preferences = new();
+    private readonly Preferences preferences;
     private readonly SettingsModel settings;
     private readonly SettingsWindow settingsWindow;
     private readonly Bubble bubble;
@@ -25,7 +25,7 @@ internal sealed class Assistant : IDisposable
     private readonly BoardWindows board = new();
     private readonly TrayIcon tray = new();
     private readonly UserInput input = new();
-    private readonly SignIn signIn = new(new Route());
+    private readonly Accounts accounts = new(new Route());
     private readonly HttpClient http = new();
     private readonly Microphone microphone = new();
     private readonly SpeechModels models = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rasante", "voz"));
@@ -49,8 +49,9 @@ internal sealed class Assistant : IDisposable
     private long? warmAt;
 
     /// <param name="apps">Listar os apps instalados demora: faça antes, fora da thread da interface.</param>
-    public Assistant(InstalledApps apps)
+    public Assistant(InstalledApps apps, Preferences preferences)
     {
+        this.preferences = preferences;
         settings = new(preferences);
         settingsWindow = new(settings);
         bubble = new(settings.Level);
@@ -64,7 +65,7 @@ internal sealed class Assistant : IDisposable
             },
             canvas: board,
             sight: new(() => preferences.SeesScreen, () => OnInterface(() => preferences.SeesScreen = true), PhotoPress.Compress, Drawn));
-        conversation = new(parser, hands, signIn.Brain, bubble)
+        conversation = new(parser, hands, new ChosenBrain(() => accounts.BrainFor(preferences.Choice)), bubble)
         {
             NeedsName = () => preferences.NeedsName,
             Labels = () => labels,
@@ -106,13 +107,20 @@ internal sealed class Assistant : IDisposable
         board.WillDraw = start => preferences.ShowsCursor ? guide.Reach(start) : Task.CompletedTask;
         board.OnDraw = (line, time) => { if (preferences.ShowsCursor) guide.Trace(line, time); };
         preferences.Changed += () => tag.ShowsListening = preferences.ShowsTag;
+        preferences.Changed += FollowLanguage;
         settings.OnSwitch = SetListening;
         settings.Parser = parser;
         settings.ReadOpenApps = hands.OpenApps;
-        settings.ReadAccount = signIn.Credential;
-        settings.SignIn = SignInWithBrowser;
+        settings.ReadAccount = accounts.CredentialFor;
+        settings.SignIn = Enter;
+        settings.SignOut = Leave;
         settings.SaveKey = KeyVault.Save;
-        settings.RemoveKey = KeyVault.Remove;
+        settings.OnChoose = Use;
+        tray.Models = () => ModelMenu.Lines(settings.Choice, settings.AccountOf, choice =>
+        {
+            settings.Choose(choice);
+            if (settings.Account == AccountState.None) ShowSettings();
+        });
         settings.ReadMicrophoneName = () => Microphone.DefaultName;
         settings.ReadMicrophoneDenied = () => microphone.IsDenied || MicrophoneConsent.IsDenied();
         settings.RetryDownload = () => { if (hearing is not null) RestartListening(); else StartListening(); };
@@ -129,6 +137,15 @@ internal sealed class Assistant : IDisposable
         input.OnClick += point => board.Clicked(point.X, point.Y);
     }
 
+    private void FollowLanguage()
+    {
+        if (Current == preferences.Language) return;
+        Current = preferences.Language;
+        Interrupt();
+        Application.Current.Dispatcher.BeginInvoke(Surroundings.Renew);
+        if (hearing is not null) RestartListening();
+    }
+
     private void ShowState()
     {
         tag.State = settings.State;
@@ -141,7 +158,7 @@ internal sealed class Assistant : IDisposable
         ShowState();
         input.Start();
         settings.Refresh();
-        settings.RefreshAccount();
+        settings.RefreshAccounts();
         if (preferences.Listens) StartListening();
         if (showsSettings || !models.AreReady) ShowSettings();
     }
@@ -153,23 +170,56 @@ internal sealed class Assistant : IDisposable
         hearing?.Cancel();
         input.Dispose();
         tray.Dispose();
-        signIn.Dispose();
+        accounts.Dispose();
         http.Dispose();
     }
 
-    private async Task SignInWithBrowser()
+    private void Use(ModelChoice choice)
     {
+        warmAt = null;
+        if (settings.Account != AccountState.None) bubble.Show(Tr($"Agora eu uso o {choice.Name}.", $"I'm using {choice.Name} now."), TimeSpan.FromSeconds(3));
+    }
+
+    private async Task Enter(Provider provider, CancellationToken cancel)
+    {
+        string? problem = null;
         try
         {
-            var isIn = await LoginProgram.SignIn(http);
-            await signIn.Forget();
-            bubble.Show(isIn ? "Pronto, você entrou." : "O login não terminou. Pode tentar de novo.", TimeSpan.FromSeconds(4));
+            if (provider == Provider.Claude)
+            {
+                var isIn = await LoginProgram.SignIn(http, cancel);
+                await accounts.Reject(provider);
+                if (!isIn) problem = new SignInException(SignInProblem.GaveUp).Message;
+            }
+            else if (provider == Provider.ChatGPT)
+            {
+                await accounts.ChatGPT.SignIn(page => System.Diagnostics.Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), cancel);
+                KeyVault.Remove(provider);
+            }
         }
-        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or InvalidDataException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        catch (SignInException error) { problem = error.Message; }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or InvalidDataException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception
+            or System.Net.Sockets.SocketException)
         {
             Log.Sink?.Invoke("login", $"não abriu: {error.GetType().Name}");
-            bubble.Show("Não consegui abrir o login. Confira a internet e tente de novo.", TimeSpan.FromSeconds(6));
+            problem = Tr("Não consegui abrir o login. Confira a internet e tente de novo.", "I couldn't open the sign-in. Check your internet and try again.");
         }
+        if (cancel.IsCancellationRequested) return;
+        bubble.Show(problem ?? Tr("Pronto, você entrou.", "Done, you're signed in."), TimeSpan.FromSeconds(problem is null ? 4 : 6));
+        if (problem is null) ShowSettings();
+    }
+
+    private async Task Leave(Provider provider)
+    {
+        if (KeyVault.Read(provider) is not null)
+        {
+            KeyVault.Remove(provider);
+            return;
+        }
+        if (provider != Provider.ChatGPT) return;
+        var isOver = await accounts.ChatGPT.SignOut();
+        bubble.Show(isOver ? Tr("Pronto, você saiu do ChatGPT.", "Done, you're signed out of ChatGPT.")
+            : Tr("Você saiu, mas não consegui avisar o ChatGPT. Desconecte o Rasante nos ajustes dele.", "You're signed out, but I couldn't tell ChatGPT. Disconnect Rasante in its settings."), TimeSpan.FromSeconds(isOver ? 3 : 8));
     }
 
     // Escuta
@@ -185,7 +235,7 @@ internal sealed class Assistant : IDisposable
         }
         StopListening();
         Interrupt();
-        bubble.Show("Escuta desligada.", TimeSpan.FromSeconds(1));
+        bubble.Show(Tr("Escuta desligada.", "Listening is off."), TimeSpan.FromSeconds(1));
     }
 
     private void RestartListening()
@@ -211,6 +261,7 @@ internal sealed class Assistant : IDisposable
             await before;
             if (!models.AreReady) await Download(mine.Token);
             var ready = await (ear ??= Task.Run(() => new Ear(models.Folder)));
+            await Task.Run(ready.Prepare);
             mine.Token.ThrowIfCancellationRequested();
             var current = listener ??= Listen(ready);
             current.Start();
@@ -228,7 +279,7 @@ internal sealed class Assistant : IDisposable
             if (ear is { IsFaulted: true }) ear = null;
             if (hearing != mine) return;
             StopListening();
-            bubble.Show("Não consegui começar a ouvir. Ligue a escuta de novo; se repetir, reinicie o Rasante.", TimeSpan.FromSeconds(8));
+            bubble.Show(Tr("Não consegui começar a ouvir. Ligue a escuta de novo; se repetir, reinicie o Rasante.", "I couldn't start listening. Turn listening on again; if it keeps happening, restart Rasante."), TimeSpan.FromSeconds(8));
         }
     }
 
@@ -242,9 +293,9 @@ internal sealed class Assistant : IDisposable
             Log.Sink?.Invoke("escuta", $"não baixou: {error.GetType().Name}");
             settings.DownloadProblem = error switch
             {
-                HttpRequestException => "A internet falhou.",
-                InvalidDataException => "O arquivo veio com defeito.",
-                _ => "Não consegui gravar no disco. Veja se há 1 GB livre.",
+                HttpRequestException => Tr("A internet falhou.", "The internet connection failed."),
+                InvalidDataException => Tr("O arquivo veio com defeito.", "The file arrived damaged."),
+                _ => Tr("Não consegui gravar no disco. Veja se há 1 GB livre.", "I couldn't write to the disk. Check that 1 GB is free."),
             };
             throw new OperationCanceledException();
         }
@@ -270,7 +321,7 @@ internal sealed class Assistant : IDisposable
         OnLostStart = () =>
         {
             conversation.Forget();
-            bubble.Show("Perdi o começo da frase. Pode repetir.", TimeSpan.FromSeconds(4));
+            bubble.Show(Tr("Perdi o começo da frase. Pode repetir.", "I missed the start of that. Please say it again."), TimeSpan.FromSeconds(4));
         },
     };
 
@@ -303,14 +354,14 @@ internal sealed class Assistant : IDisposable
         switch (state)
         {
             case Microphone.State.Hearing:
-                bubble.Show("Pode falar.", TimeSpan.FromSeconds(2));
+                bubble.Show(Tr("Pode falar.", "Go ahead, I'm listening."), TimeSpan.FromSeconds(2));
                 HintIfMuted(mine);
                 break;
             case not Microphone.State.Opening when microphone.IsDenied:
-                bubble.Show("O Windows está bloqueando o microfone. Libere nos Ajustes.", TimeSpan.FromSeconds(8));
+                bubble.Show(Tr("O Windows está bloqueando o microfone. Libere nos Ajustes.", "Windows is blocking the microphone. Allow it in Settings."), TimeSpan.FromSeconds(8));
                 break;
-            case Microphone.State.Missing: bubble.Show("Sem microfone. Ligue o fone e eu começo a ouvir.", TimeSpan.FromSeconds(6)); break;
-            case Microphone.State.Silent: bubble.Show("O microfone abriu, mas não manda som. Desligue e ligue o fone.", TimeSpan.FromSeconds(8)); break;
+            case Microphone.State.Missing: bubble.Show(Tr("Sem microfone. Ligue o fone e eu começo a ouvir.", "No microphone. Turn on your headset and I'll start listening."), TimeSpan.FromSeconds(6)); break;
+            case Microphone.State.Silent: bubble.Show(Tr("O microfone abriu, mas não manda som. Desligue e ligue o fone.", "The microphone opened but sends no sound. Turn your headset off and on."), TimeSpan.FromSeconds(8)); break;
         }
     }
 
@@ -319,7 +370,7 @@ internal sealed class Assistant : IDisposable
     {
         await Task.Delay(TimeSpan.FromSeconds(10));
         if (hearing == mine && settings.Microphone == MicrophoneStatus.Hearing && !hasHeardVoice)
-            bubble.Show("Ainda não ouvi a sua voz. Veja se o microfone está no mudo.", TimeSpan.FromSeconds(6));
+            bubble.Show(Tr("Ainda não ouvi a sua voz. Veja se o microfone está no mudo.", "I haven't heard your voice yet. Check if the microphone is muted."), TimeSpan.FromSeconds(6));
     }
 
     // Pedidos
@@ -348,14 +399,15 @@ internal sealed class Assistant : IDisposable
         ReadLabels();
         if (warmAt is { } at && Stopwatch.GetElapsedTime(at) < WarmFor) return;
         warmAt = Stopwatch.GetTimestamp();
-        _ = ClaudeBrain.WarmUp();
-        _ = signIn.Credential();
+        var provider = settings.Choice.Provider;
+        _ = ModelBrain.WarmUp(provider);
+        _ = accounts.CredentialFor(provider);
     }
 
     private async void AskInWriting()
     {
         if (bubble.IsTyping || bubble.IsAsking) return;
         GetReady();
-        if (await bubble.ReadRequest("O que você quer fazer?") is { Length: > 0 } request) conversation.Wrote(request);
+        if (await bubble.ReadRequest(Tr("O que você quer fazer?", "What do you want to do?")) is { Length: > 0 } request) conversation.Wrote(request);
     }
 }

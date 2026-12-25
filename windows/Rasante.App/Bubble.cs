@@ -46,7 +46,7 @@ public sealed class Bubble : IDisplay
         card = new(level);
         card.Answered += Resolve;
         card.Written += FinishTyping;
-        window = new("Legenda do Rasante", card) { Painted = _ => [card.Place] };
+        window = new(() => Tr("Legenda do Rasante", "Rasante captions"), card) { Painted = _ => [card.Place] };
         window.PreviewKeyDown += (_, key) =>
         {
             if (key.Key != Key.Escape || !IsAsking) return;

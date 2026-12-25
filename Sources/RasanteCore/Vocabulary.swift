@@ -14,7 +14,7 @@ public struct LabelCorrection: Codable, Equatable, Sendable {
 
 extension ReflexParser {
   func recoveredLabel(_ heard: Heard, among labels: [String]) -> String? {
-    guard heard.readings.count == 2, heard.readings.allSatisfy({ !$0.hasNo }),
+    guard !Language.isEnglish, heard.readings.count == 2, heard.readings.allSatisfy({ !$0.hasNo }),
           let short = heard.readings.first(where: { $0.length == 1 }),
           let long = heard.readings.first(where: { $0.length >= 3 }),
           words(long.text).starts(with: ["e", "em"]), words(long.text).dropFirst(2).first == words(short.text).first else { return nil }
@@ -53,7 +53,7 @@ extension ReflexParser {
   }
 
   func visualReading(_ heard: Heard, labels: [String]) -> Heard {
-    guard heard.pending == nil, !heard.readings.contains(where: \.hasNo) else { return heard }
+    guard !Language.isEnglish, heard.pending == nil, !heard.readings.contains(where: \.hasNo) else { return heard }
     let colors = ["azul", "verde", "vermelho", "amarelo", "roxo", "preto", "branco", "laranja"]
     let choices = heard.readings.compactMap { reading -> String? in
       guard case .click(let name) = parse(reading.text), !labels.contains(where: { words($0) == words(name) }) else { return nil }

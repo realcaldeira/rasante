@@ -24,7 +24,7 @@ public struct ChaseStopped: LocalizedError {
 
   public init(name: String) { self.name = name }
 
-  public var errorDescription: String? { "Parei: ali está “\(name)”, e isso eu só faço com a sua confirmação." }
+  public var errorDescription: String? { tr("Parei: ali está “\(name)”, e isso eu só faço com a sua confirmação.", "I stopped: that's “\(name)”, and I only do that with your confirmation.") }
 }
 
 public struct ShapeName: Hashable, Sendable {
@@ -35,7 +35,7 @@ public struct ShapeName: Hashable, Sendable {
   public let color: Color
   public let side: Int
 
-  private static let circles: Set = ["circulo", "circulos", "bola", "bolas", "bolinha", "bolinhas", "circle", "circles"]
+  private static let circles: Set = ["circulo", "circulos", "bola", "bolas", "bolinha", "bolinhas", "circle", "circles", "ball", "balls", "dot", "dots"]
   private static let squares: Set = ["quadrado", "quadrados", "quadradinho", "quadradinhos", "square", "squares"]
   private static let colors: [(Color, Set<String>)] = [
     (.red, ["vermelho", "vermelha", "vermelhos", "vermelhas", "red"]), (.green, ["verde", "verdes", "green"]), (.blue, ["azul", "azuis", "blue"]),
@@ -48,13 +48,13 @@ public struct ShapeName: Hashable, Sendable {
     guard isCircle != isSquare, let color = named.first, named.count == 1 else { return nil }
     form = isCircle ? .circle : .square
     self.color = color
-    side = said.contains("esquerda") ? -1 : said.contains("direita") ? 1 : 0
+    side = said.contains(byLanguage("esquerda", "left")) ? -1 : said.contains(byLanguage("direita", "right")) ? 1 : 0
   }
 }
 
 extension ReflexParser {
-  private static let mostTime = 300
-  private static let usualTime = 60
+  static let mostTime = 300
+  static let usualTime = 60
   static let amounts = [
     "um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "dez": 10, "quinze": 15, "vinte": 20, "trinta": 30, "quarenta": 40,
     "cinquenta": 50, "sessenta": 60,
@@ -70,6 +70,7 @@ extension ReflexParser {
   }
 
   func chase(in text: String) -> Chase? {
+    if Language.isEnglish { return englishChase(in: text) }
     let said = words(text).joined(separator: " ")
     let coming = /^(?:assim que|logo que|quando) (?:aparecer|surgir) (?:um |uma |o |a )?(?:botao |link |opcao )?(.+?) (?:clica|clique|aperta|aperte)(?: nele| nela| em cima)?$/
     if let match = said.wholeMatch(of: coming) { return once(String(match.1)) }
@@ -85,10 +86,10 @@ extension ReflexParser {
     return Chase(target: .shape(name), times: comesOnce && !isSteady ? 1 : nil, limit: .seconds(min(seconds ?? Self.usualTime, Self.mostTime)))
   }
 
-  private func isOneOrder(_ text: String) -> Bool { pieces(in: text).count == 1 }
+  func isOneOrder(_ text: String) -> Bool { pieces(in: text).count == 1 }
 
-  private func once(_ name: String) -> Chase? {
-    guard case .click(let label) = parse("clica em \(name)"), (1...5).contains(words(label).count), isOneOrder("clica em \(name)") else { return nil }
+  func once(_ name: String) -> Chase? {
+    guard case .click(let label) = parse(byLanguage("clica em ", "click ") + name), (1...5).contains(words(label).count), isOneOrder(byLanguage("clica em ", "click ") + name) else { return nil }
     return Chase(target: ShapeName(label) == nil ? .named(label) : .shape(label), times: 1, limit: .seconds(ShapeName(label) == nil ? Self.mostTime : Self.usualTime))
   }
 }
@@ -109,7 +110,7 @@ extension Engine {
     guard await hands.canSee() else { return nil }
     let app = await hands.frontmostAppID(), policy = policy
     guard !policy.blocks(app: app) else { return .blocked }
-    await companion.tell("Clicando em “\(name)” quando aparece")
+    await companion.tell(tr("Clicando em “\(name)” quando aparece", "Clicking “\(name)” when it appears"))
     let signal = { @Sendable in !followUps.isEmpty ? ChaseSignal.stop : followUps.isPaused ? .hold : .go }
     let clicks: Int?
     do {
@@ -122,13 +123,13 @@ extension Engine {
       if count > 0 { history.append("cliquei \(count) vezes em “\(name)”") }
       return nil
     }
-    return .done(count == 0 ? "Não vi nenhum “\(name)” aparecer." : count == 1 ? "Cliquei uma vez." : "Cliquei \(count) vezes.")
+    return .done(count == 0 ? tr("Não vi nenhum “\(name)” aparecer.", "I didn't see any “\(name)” appear.") : count == 1 ? tr("Cliquei uma vez.", "I clicked once.") : tr("Cliquei \(count) vezes.", "I clicked \(count) times."))
   }
 
   private func pursue(named name: String, for limit: Duration, followUps: FollowUps) async throws -> Outcome? {
     let app = await hands.frontmostAppID()
     guard !policy.blocks(app: app) else { return .blocked }
-    await companion.tell("Esperando “\(name)” aparecer")
+    await companion.tell(tr("Esperando “\(name)” aparecer", "Waiting for “\(name)” to appear"))
     let start = ContinuousClock.now
     var isLate = false, appName = ""
     while .now - start < limit {
@@ -140,7 +141,7 @@ extension Engine {
       if let screen, screen.appID == app { appName = screen.appName }
       if let screen, screen.appID == app, case .found(let item) = matchTarget(name, in: screen.elements.filter { $0.role != "text" }) {
         switch try await attempt(.clickRef(item.ref), on: screen, in: FrontApp(id: screen.appID, name: screen.appName)) {
-        case .performed, .unseen, .different: return .done("Cliquei em “\(shortName(item.label))”\(isLate ? " assim que apareceu" : "").")
+        case .performed, .unseen, .different: return .done(tr("Cliquei em “\(shortName(item.label))”", "I clicked “\(shortName(item.label))”") + (isLate ? tr(" assim que apareceu", " as soon as it appeared") : "") + ".")
         case .ended(let outcome): return outcome
         case .stale: break
         }
@@ -148,6 +149,7 @@ extension Engine {
       isLate = true
       try await Task.sleep(for: .now - start < Self.quickTime ? Self.quickLook : Self.calmLook)
     }
-    return .failed("“\(name)” não apareceu em \(limit.components.seconds / 60) minutos\(appName.isEmpty ? "" : " no app \(appName)").")
+    let minutes = limit.components.seconds / 60
+    return .failed(tr("“\(name)” não apareceu em \(minutes) minutos\(appName.isEmpty ? "" : " no app \(appName)").", "“\(name)” didn't appear in \(minutes) minutes\(appName.isEmpty ? "" : " in \(appName)")."))
   }
 }

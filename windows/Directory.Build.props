@@ -6,6 +6,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
-    <Version>0.1.0</Version>
+    <Version>0.3.0</Version>
   </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Rasante.Core.Languages" Static="true" />
+  </ItemGroup>
 </Project>

@@ -32,9 +32,9 @@ public sealed class BrainRequest(string utterance, Snapshot snapshot, IReadOnlyL
     /// <summary>O que foi lido nas telas anteriores deste pedido e já não está à vista.</summary>
     public IReadOnlyList<string> Earlier { get; } = earlier ?? [];
     /// <summary>Uma foto de cada tela. Quase sempre vazio: só vai quando o pedido precisa.</summary>
-    public IReadOnlyList<ScreenPhoto> Photos { get; } = photos ?? [];
+    public IReadOnlyList<ScreenPhoto> Photos { get; private set; } = photos ?? [];
     /// <summary>O que se passou na tela um pouco antes delas, da mais antiga à mais nova.</summary>
-    public IReadOnlyList<Frame> Frames { get; } = frames ?? [];
+    public IReadOnlyList<Frame> Frames { get; private set; } = frames ?? [];
     /// <summary>Onde o mouse está, quando se falou em "isso" ou "aqui".</summary>
     public Pointer? Pointer { get; } = pointer;
     /// <summary>O que já está desenhado por cima da tela.</summary>
@@ -46,6 +46,14 @@ public sealed class BrainRequest(string utterance, Snapshot snapshot, IReadOnlyL
     {
         var copy = (BrainRequest)MemberwiseClone();
         copy.IsInDoubt = true;
+        return copy;
+    }
+
+    internal BrainRequest InThousandths()
+    {
+        var copy = (BrainRequest)MemberwiseClone();
+        copy.Photos = [.. Photos.Select(photo => photo.InThousandths)];
+        copy.Frames = [.. Frames.Select(frame => frame with { Photo = frame.Photo.InThousandths })];
         return copy;
     }
 }
@@ -168,7 +176,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
     private static readonly TimeSpan LongestSeek = TimeSpan.FromSeconds(20);
     private const string IdleLook = "falhou: olhar de novo sem fazer nada. Role a tela, use um atalho ou pergunte.";
     private const string IdleSight = "falhou: pedir a foto. As fotos de agora já estão aqui: aponte nelas com at";
-    private const string SightQuestion = "Para isso eu preciso ver a tela. Posso? Uma foto dela vai para a IA só em pedidos assim.";
+    private static string SightQuestion => Tr("Para isso eu preciso ver a tela. Posso? Uma foto dela vai para a IA só em pedidos assim.", "I need to see the screen for that. May I? A picture of it goes to the AI only for requests like this one.");
     /// <summary>Sem "falhou": salvar ou tocar um vídeo também pode não mudar nada do que se lê na tela.</summary>
     private const string Filmed = "já filmei: as fotos seguidas estão aqui, da mais antiga para a de agora. Compare o lugar das coisas nelas e responda com done, sem filmar de novo";
     private const string Unseen = ": nada mudou na tela. Se o lugar certo é outro, clique nele. Se era esse mesmo e não falta nada do pedido, termine com done e diga que não viu mudança, sem repetir";
@@ -288,7 +296,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
     private static bool IsSettled(Heard heard) =>
         !heard.Readings.Any(reading => reading.HasNo) && !heard.HasRestrictions && !heard.Readings.Any(reading => ReflexParser.WaitsForSomething(Words(reading.Text)));
 
-    private static readonly HashSet<string> Reordering = ["antes", "primeiro"];
+    private static readonly Worded Reordering = new(["antes", "primeiro"], ["before", "first"]);
 
     private HeadStart? LocalStart(Heard heard, FollowUps followUps)
     {
@@ -681,7 +689,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
             await WaitOut(followUps, cancel);
             later.AddRange(followUps.Take());
             talk.Restrictions = new(heard, later);
-            await companion.Tell(round == 0 ? "Pensando" : "Olhando o que mudou");
+            await companion.Tell(round == 0 ? Tr("Pensando", "Thinking") : Tr("Olhando o que mudou", "Looking at what changed"));
             var isFresh = round == 0 && !followUps.HasPaused;
             var plan = isFresh && later.Count == 0 && early is not null && early.Heard.SaysTheSame(heard)
                 ? await early.Plan
@@ -718,7 +726,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
             {
                 cancel.ThrowIfCancellationRequested();
                 drops++;
-                await companion.Tell("A conexão falhou. Tentando de novo");
+                await companion.Tell(Tr("A conexão falhou. Tentando de novo", "The connection failed. Trying again"));
                 await Task.Delay(patience * drops, cancel);
                 continue;
             }
@@ -726,7 +734,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
             // Quem acabou de falar não espera a tela mudar, nem quem já viu na foto que ela mudou.
             lastScreen = followUps.IsEmpty && !talk.IsSettled ? talk.Before ?? talk.Seen[^1] : null;
         }
-        return new Outcome.Failed($"Tentei {round} vezes e não consegui terminar.");
+        return new Outcome.Failed(Tr($"Tentei {round} vezes e não consegui terminar.", $"I tried {round} times and couldn't finish."));
     }
 
     internal sealed record Plan(BrainRequest Request, bool CanSee, IAsyncEnumerable<PlanLine> Lines)
@@ -756,7 +764,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
                     await companion.Saw();
                     try
                     {
-                        if (await NewsOf(watch, now, cancel) is { } news) return new WatchEnding.Happened(news == "" ? $"Aconteceu: {watch.Goal}." : news);
+                        if (await NewsOf(watch, now, cancel) is { } news) return new WatchEnding.Happened(news == "" ? Tr($"Aconteceu: {watch.Goal}.", $"It happened: {watch.Goal}.") : news);
                         stumbles = 0;
                     }
                     catch (Exception error) when (!cancel.IsCancellationRequested)
@@ -812,7 +820,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
             await Task.Delay(20, cancel);
         }
         followUps.TakePause();
-        await companion.Tell("Continuando");
+        await companion.Tell(Tr("Continuando", "Continuing"));
         return true;
     }
 
@@ -901,7 +909,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
     /// <summary>As fotos seguidas de uma tela e, no fim, a de todas, que é a de agora.</summary>
     private async Task<(IReadOnlyList<Frame> Frames, IReadOnlyList<ScreenPhoto> Photos)> Shoot(Film film, CancellationToken cancel)
     {
-        await companion.Tell($"Olhando por {Math.Round(film.Seconds, MidpointRounding.AwayFromZero)} segundos");
+        await companion.Tell(Tr($"Olhando por {Math.Round(film.Seconds, MidpointRounding.AwayFromZero)} segundos", $"Watching for {Math.Round(film.Seconds, MidpointRounding.AwayFromZero)} seconds"));
         TimeSpan start = Clock.Now, pause = TimeSpan.FromSeconds(film.Seconds / (Film.Frames - 1));
         var shots = new List<(IReadOnlyList<ScreenPhoto> Photos, TimeSpan At)>();
         for (var index = 0; index < Film.Frames; index++)
@@ -989,7 +997,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
                 case Step.Drag(var thing, var goal):
                     var (from, _) = await hands.Inspect(thing, cancel);
                     var (to, end) = await hands.Inspect(goal, cancel);
-                    return (new Step.Drag(from, to), end, from.Center == to.Center ? new Attempted.Ended(new Outcome.Failed("Origem e destino coincidem.")) : null);
+                    return (new Step.Drag(from, to), end, from.Center == to.Center ? new Attempted.Ended(new Outcome.Failed(Tr("Origem e destino coincidem.", "The start and the end are the same place."))) : null);
                 case Step.PointAt(var place, var style): return (new Step.PointAt((await hands.Inspect(place, cancel)).Spot, style), null, null);
                 default: return (step, null, null);
             }
@@ -1116,7 +1124,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
                         }
                         talk.History.Add(line is PlanLine.Look ? IdleLook : IdleSight);
                         if (++talk.IdleLooks > 1) talk.Failures++;
-                        return talk.IdleLooks < MaxIdleLooks ? null : new Outcome.Asked("Não achei isso na tela. Pode dizer de outro jeito?");
+                        return talk.IdleLooks < MaxIdleLooks ? null : new Outcome.Asked(Tr("Não achei isso na tela. Pode dizer de outro jeito?", "I couldn't find that on the screen. Can you say it another way?"));
                     case PlanLine.YourTurn(var lessonStep):
                         // Ninguém aprende no meio da própria frase.
                         if (IsEarly) return new Outcome.Declined();
@@ -1125,7 +1133,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
                         {
                             case Attempted.Performed or Attempted.Different:
                                 await companion.YourTurn();
-                                if (!await PersonActs(screen, photos, followUps, cancel)) return new Outcome.Asked("Quando terminar esse passo, me diga “pronto”.");
+                                if (!await PersonActs(screen, photos, followUps, cancel)) return new Outcome.Asked(Tr("Quando terminar esse passo, me diga “pronto”.", "When you finish this step, tell me “done”."));
                                 talk.History.Add($"mostrei à pessoa: {lesson}. {(followUps.IsEmpty ? "Ela mexeu, e a tela mudou" : "Ela falou antes de eu ver a tela mudar")}");
                                 hasActed = hasDone = true;
                                 needsPhoto = photos.Count > 0;
@@ -1192,7 +1200,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
                         talk.Checks++;
                         talk.Claim = summary;
                         talk.History.AddRange(new[] { forgotten, unseen }.OfType<string>());
-                        await companion.Tell("Conferindo");
+                        await companion.Tell(Tr("Conferindo", "Checking"));
                         return null;
                     case PlanLine.Step(var planned):
                         bool isBlind = planned.IsByName && hasActed, isRepeated = planned == last?.Planned;
@@ -1247,10 +1255,11 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
                             if (planned.Number is { } number && screen.NumberOf(number, plan.Snapshot) is { } found) step = planned.Pointed(found);
                         }
                         var isFollowing = isBlind || hasMoved && planned.Number is not null;
-                        var description = planned.Number is null ? Describe(step, screen) : Describe(planned, plan.Snapshot);
+                        var (asked, seen) = planned.Number is null ? (step, screen) : (planned, plan.Snapshot);
+                        string description = Describe(asked, seen), readable = Told(asked, seen);
                         // Passar de tela em tela não é clicar sem parar no mesmo lugar.
                         clicksInARow = step.IsClick && (!isFollowing || isRepeated || planned.Number is not null) ? clicksInARow + 1 : 0;
-                        if (clicksInARow == ManyClicks + 1 && !await companion.Confirm($"Já foram {ManyClicks} cliques seguidos. Posso continuar?", cancel))
+                        if (clicksInARow == ManyClicks + 1 && !await companion.Confirm(Tr($"Já foram {ManyClicks} cliques seguidos. Posso continuar?", $"That's {ManyClicks} clicks in a row. May I continue?"), cancel))
                         {
                             cancel.ThrowIfCancellationRequested();
                             return new Outcome.Declined();
@@ -1260,7 +1269,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
                             talk.IsSettled = true;
                             return new Outcome.Declined();
                         }
-                        if (step.TouchedPlace is null && talk.History.Contains(description + Unseen)) return new Outcome.Asked(NoChangeSeen(description));
+                        if (step.TouchedPlace is null && talk.History.Contains(description + Unseen)) return new Outcome.Asked(NoChangeSeen(readable));
                         var isMover = step.MayMove(screen) && step.TouchedPlace is null;
                         var before = !isMover ? null : hasTouched ? await hands.Peek(cancel) : screen;
                         if (await WaitOut(followUps, cancel) || !followUps.IsEmpty)
@@ -1270,7 +1279,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
                         }
                         talk.Before = before;
                         var isUnseen = isBlind && IsUnseenSwitch(step, screen, plan.Snapshot) && !shown.Any(screen.LooksLike);
-                        switch (isUnseen ? new Attempted.Stale(" Veja antes se já está marcado.") : refused ?? await Attempt(step, screen, app, cancel, talk.Restrictions))
+                        switch (isUnseen ? new Attempted.Stale(Tr(" Veja antes se já está marcado.", " First check if it's already selected.")) : refused ?? await Attempt(step, screen, app, cancel, talk.Restrictions))
                         {
                             case Attempted.Performed:
                                 hasActed = hasTouched = true;
@@ -1292,7 +1301,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
                                         talk.Failures++;
                                         talk.IsSettled = true;
                                         talk.IsGoingWell = false;
-                                        return ++talk.Misses < MostMisses ? null : new Outcome.Asked(NoChangeSeen(description));
+                                        return ++talk.Misses < MostMisses ? null : new Outcome.Asked(NoChangeSeen(readable));
                                     }
                                     talk.History[^1] += ": deu certo, a tela mudou";
                                     arePhotosOld = ReferenceEquals(after, photos);
@@ -1310,11 +1319,11 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
                                 return null;
                             case Attempted.Stale(var reason):
                                 var failure = $"falhou: {description}.{reason}";
-                                var isFromTheScreenBefore = hasMoved && planned.Number is not null && reason == "" || reason is SharedName or MovedList;
+                                var isFromTheScreenBefore = hasMoved && planned.Number is not null && reason == "" || (reason == SharedName || reason == MovedList);
                                 talk.History.Add(failure);
                                 if (!isFromTheScreenBefore) talk.Failures++;
                                 if (Enumerable.Reverse(talk.History).TakeWhile(done => done.StartsWith("falhou", StringComparison.Ordinal)).Count(done => done == failure) == SameFailures)
-                                    return new Outcome.Asked($"Tentei três vezes {description} e não deu certo.{reason} Quer que eu tente de outro jeito?");
+                                    return new Outcome.Asked(Tr($"Tentei três vezes {readable} e não deu certo.{reason} Quer que eu tente de outro jeito?", $"I tried three times to {readable} and it didn't work.{reason} Want me to try another way?"));
                                 // O caminho andou até aqui, e a espera pela tela já foi feita.
                                 talk.IsGoingWell = talk.IsSettled = isFollowing;
                                 talk.IdleLooks = 0;
@@ -1463,7 +1472,8 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
         }
     }
 
-    private const string SharedName = " Há mais de um com esse nome na lista", MovedList = " A lista mudou de lugar, e esse nome pode ser de outro item";
+    private static string SharedName => Tr(" Há mais de um com esse nome na lista", " There's more than one with that name in the list");
+    private static string MovedList => Tr(" A lista mudou de lugar, e esse nome pode ser de outro item", " The list moved, and that name may belong to another item");
 
     private static Bearing[] BearingsTo(Step step, Snapshot screen, IEnumerable<Listing> lists) => step is not Step.Click(var name) ? [] : [.. lists.Reverse().Select(list => Target(name, list.Rows) switch
     {
@@ -1496,7 +1506,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
         {
             talk.History.Add($"“{there.Text}” já está na tela, em “{Snapshot.ShortName(there.Label)}”");
             if (++talk.IdleLooks > 1) talk.Failures++;
-            return (talk.IdleLooks < MaxIdleLooks ? null : new Outcome.Asked("Não achei isso na tela. Pode dizer de outro jeito?"), first);
+            return (talk.IdleLooks < MaxIdleLooks ? null : new Outcome.Asked(Tr("Não achei isso na tela. Pode dizer de outro jeito?", "I couldn't find that on the screen. Can you say it another way?")), first);
         }
         var start = Clock.Now;
         string[] goal = [.. texts.Select(text => $"“{text}”")];
@@ -1587,7 +1597,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
     }
 
     /// <summary>Uma caixa de marcar que ninguém viu ainda: o clique poderia desmarcar o que você quer marcado.</summary>
-    private static string NoChangeSeen(string description) => $"Tentei {description}, mas não vi nada mudar na tela. Era isso mesmo?";
+    private static string NoChangeSeen(string description) => Tr($"Tentei {description}, mas não vi nada mudar na tela. Era isso mesmo?", $"I tried to {description}, but I didn't see anything change on the screen. Was that right?");
 
     private static bool IsUnseenSwitch(Step step, Snapshot screen, Snapshot plan) =>
         step is Step.Click(var label) && Target(label, screen.Elements) is TargetMatch.Found({ Role: "checkbox" or "toggle" } target) && !screen.HasKept(target, plan);
@@ -1595,8 +1605,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
     /// <summary>Entre um texto e um botão com o mesmo nome, é no botão que se clica.</summary>
     private static TargetMatch Target(string label, IReadOnlyList<ScreenElement> elements)
     {
-        var asSaid = TargetMatcher.MatchTarget(label, elements);
-        var match = asSaid is TargetMatch.Missing ? TargetMatcher.MatchTarget(ReflexParser.WithoutTail(label), elements) : asSaid;
+        var match = ReflexParser.Labels(label).Select(name => TargetMatcher.MatchTarget(name, elements)).FirstOrDefault(match => match is not TargetMatch.Missing) ?? new TargetMatch.Missing();
         return match is TargetMatch.Ambiguous(var same) && same.Where(element => element.Role != "text").ToArray() is [var control] ? new TargetMatch.Found(control) : match;
     }
 
@@ -1623,7 +1632,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
             return new Attempted.Performed();
         }
         var app = await hands.FrontmostAppId();
-        if (expected is not null && expected.Id != app && !step.OpensApp) return new Attempted.Stale($" O app da frente deixou de ser {expected.Name}.");
+        if (expected is not null && expected.Id != app && !step.OpensApp) return new Attempted.Stale(Tr($" O app da frente deixou de ser {expected.Name}.", $" {expected.Name} is no longer the front app."));
         if (step.PressesReturn && snapshot?.AppId != app && !policy.Blocks(app)) snapshot = await hands.Peek(cancel) ?? await hands.Snapshot(cancel);
         var under = step.TouchedPlace is { } place ? await hands.NameAt(place) : "";
         if (Resolve(step, snapshot, app, under) is not { } resolved) return new Attempted.Stale();
@@ -1637,10 +1646,11 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
             case Verdict.Block: return new Attempted.Ended(new Outcome.Blocked());
             case Verdict.Allow: break;
             case Verdict.Confirm:
-                var loss = resolved.Replaced == "" ? "" : ", no lugar do texto que já está lá";
-                var notice = policy.Warning(resolved.Notices) is { } warning ? $" A tela diz: “{Snapshot.ShortName(warning)}”" : "";
+                var loss = resolved.Replaced == "" ? "" : Tr(", no lugar do texto que já está lá", ", replacing the text that's already there");
+                var notice = policy.Warning(resolved.Notices) is { } warning ? Tr($" A tela diz: “{Snapshot.ShortName(warning)}”", $" The screen says: “{Snapshot.ShortName(warning)}”") : "";
                 var isFlagged = await FlagsOneOfMany(resolved.Action, snapshot, cancel);
-                var isAllowed = await companion.Confirm($"Posso {Describe(resolved.Judged, snapshot)}{loss}?{(isFlagged ? " É o que marquei na tela." : "")}{notice}", cancel);
+                string act = Told(resolved.Judged, snapshot) + loss, marked = isFlagged ? Tr(" É o que marquei na tela.", " It's the one I marked on the screen.") : "";
+                var isAllowed = await companion.Confirm(Tr($"Posso {act}?", $"May I {act}?") + marked + notice, cancel);
                 if (isFlagged) await Tries(new HandAction.Unflag(), CancellationToken.None);
                 if (!isAllowed)
                 {
@@ -1653,7 +1663,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
                 break;
         }
         cancel.ThrowIfCancellationRequested();
-        var progress = Describe(resolved.Judged, snapshot);
+        var progress = Told(resolved.Judged, snapshot);
         await companion.Tell(char.ToUpperInvariant(progress[0]) + progress[1..]);
         try
         {
@@ -1729,7 +1739,7 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
             case Step.Choose(var label):
                 // Clicar numa caixa marcada a desmarcaria.
                 ScreenElement[] options = [.. elements.Where(element => Options.Contains(element.Role))];
-                var chosen = options.Any(element => Words(element.Label).SequenceEqual(Words(label))) ? label : ReflexParser.WithoutTail(label);
+                var chosen = ReflexParser.Labels(label).FirstOrDefault(name => options.Any(element => Words(element.Label).SequenceEqual(Words(name)))) ?? ReflexParser.WithoutTail(label);
                 return TargetMatcher.MatchTarget(chosen, options) is TargetMatch.Found(var option)
                     && Words(option.Label).SequenceEqual(Words(chosen)) && option.Value != "checked"
                     ? new(new HandAction.Press(option.Ref), new Step.Click(option.Label)) { Notices = Around(option.Ref) } : null;
@@ -1754,32 +1764,36 @@ public sealed partial class Engine(ReflexParser parser, IHands hands, IBrain bra
         }
     }
 
-    private static string Describe(Step step, Snapshot? snapshot)
+    private static string Describe(Step step, Snapshot? snapshot) => In(Language.Portuguese, () => Told(step, snapshot));
+
+    private static string Told(Step step, Snapshot? snapshot)
     {
-        string Label(int number) => snapshot?.Elements.FirstOrDefault(element => element.Ref == number)?.Label ?? $"elemento {number}";
+        string Label(int number) => snapshot?.Elements.FirstOrDefault(element => element.Ref == number)?.Label ?? Tr($"elemento {number}", $"item {number}");
         return step switch
         {
-            Step.OpenApp(var name) => $"abrir {name}",
-            Step.Click("") => "clicar num botão sem nome",
-            Step.Click(var label) => $"clicar em “{Snapshot.ShortName(label)}”",
-            Step.Choose(var label) => Describe(new Step.Click(label), null),
+            Step.OpenApp(var name) => Tr($"abrir {name}", $"open {name}"),
+            Step.Click("") => Tr("clicar num botão sem nome", "click a button with no name"),
+            Step.Click(var label) => Tr($"clicar em “{Snapshot.ShortName(label)}”", $"click “{Snapshot.ShortName(label)}”"),
+            Step.Choose(var label) => Told(new Step.Click(label), null),
             Step.FillField(var name, var text, _) =>
-                $"preencher “{snapshot?.Elements.FirstOrDefault(element => Words(element.Label).SequenceEqual(Words(name)))?.Label ?? name}” com “{text}”",
-            Step.ClickRef(var number, _) => Describe(new Step.Click(Label(number)), null),
-            Step.ClickAt(var spot) => Describe(new Step.Click(spot.Name), null),
-            Step.Draw(var sketch) => "desenhar" + (sketch.Note == "" ? "" : $" “{Snapshot.ShortName(sketch.Note)}”"),
-            Step.Clear => "limpar os desenhos",
-            Step.StopWatching => "parar de olhar",
-            Step.PointAt(var spot, _) => $"mostrar “{Snapshot.ShortName(spot.Name)}”",
-            Step.Drag(var thing, var goal) => $"arrastar “{Snapshot.ShortName(thing.Name)}” até “{Snapshot.ShortName(goal.Name)}”",
-            Step.PointRef(var number, _) => $"mostrar “{Snapshot.ShortName(Label(number))}”",
-            Step.Fill(var number, var text) => $"preencher “{Snapshot.ShortName(Label(number))}” com “{text}”",
-            Step.Type(var text) => $"digitar “{text}”",
-            Step.Key(var keys) => $"apertar {keys}",
-            Step.Scroll(var direction) => $"rolar para {Name(direction)}",
-            _ => "parar",
+                Filling(snapshot?.Elements.FirstOrDefault(element => Words(element.Label).SequenceEqual(Words(name)))?.Label ?? name, text),
+            Step.ClickRef(var number, _) => Told(new Step.Click(Label(number)), null),
+            Step.ClickAt(var spot) => Told(new Step.Click(spot.Name), null),
+            Step.Draw(var sketch) => Tr("desenhar", "draw") + (sketch.Note == "" ? "" : $" “{Snapshot.ShortName(sketch.Note)}”"),
+            Step.Clear => Tr("limpar os desenhos", "clear the drawings"),
+            Step.StopWatching => Tr("parar de olhar", "stop watching"),
+            Step.PointAt(var spot, _) => Tr($"mostrar “{Snapshot.ShortName(spot.Name)}”", $"show “{Snapshot.ShortName(spot.Name)}”"),
+            Step.Drag(var thing, var goal) => Tr($"arrastar “{Snapshot.ShortName(thing.Name)}” até “{Snapshot.ShortName(goal.Name)}”", $"drag “{Snapshot.ShortName(thing.Name)}” to “{Snapshot.ShortName(goal.Name)}”"),
+            Step.PointRef(var number, _) => Tr($"mostrar “{Snapshot.ShortName(Label(number))}”", $"show “{Snapshot.ShortName(Label(number))}”"),
+            Step.Fill(var number, var text) => Filling(Snapshot.ShortName(Label(number)), text),
+            Step.Type(var text) => Tr($"digitar “{text}”", $"type “{text}”"),
+            Step.Key(var keys) => Tr($"apertar {keys}", $"press {keys}"),
+            Step.Scroll(var direction) => Tr($"rolar para {Name(direction)}", $"scroll {direction.ToString().ToLowerInvariant()}"),
+            _ => Tr("parar", "stop"),
         };
     }
+
+    private static string Filling(string name, string text) => Tr($"preencher “{name}” com “{text}”", $"fill “{name}” with “{text}”");
 
     private static string Name(ScrollDirection direction) => direction switch
     {

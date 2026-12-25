@@ -2,76 +2,118 @@ using System.Text.RegularExpressions;
 
 namespace Rasante.Core;
 
-internal static class Reach
+internal static partial class Reach
 {
     private const int LongestName = 5;
     private const string ClauseEnds = ",.;:!?";
     private static readonly Regex Please = new(@",?\s*por favor\b,?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex EnglishPlease = new(@",?\s*\bplease\b,?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly HashSet<string> Things = ["button", "link", "item", "menu", "text"];
     private static readonly HashSet<string> Controls = ["field", "radio", "checkbox", "toggle", "slider"];
-    private static readonly HashSet<string> Dictated = ["dizendo", "escrito", "falando", "perguntando"];
-    private static readonly HashSet<string> Seekers = ["acha", "ache", "encontra", "encontre", "busca", "busque", "procura", "procure", "pesquisa", "pesquise", "explica", "explique"];
-    private static readonly HashSet<string> Searches = ["onde", "cade", "clico", "clicar"];
-    private static readonly HashSet<string> Whoever = ["os", "as", "aqueles", "aquelas", "todos", "todas"];
-    internal static readonly HashSet<string> Openings = ["agora", "ai", "depois", "e", "entao", "favor", "me", "pode", "por", "so"];
-    internal static readonly HashSet<string> Orders =
+    private static readonly Worded Dictated = new(["dizendo", "escrito", "falando", "perguntando"], ["saying", "asking", "telling", "reading"]);
+    private static readonly Worded Seekers = new(
+        ["acha", "ache", "encontra", "encontre", "busca", "busque", "procura", "procure", "pesquisa", "pesquise", "explica", "explique"],
+        ["find", "search", "look", "explain", "locate"]);
+    private static readonly Worded Searches = new(["onde", "cade", "clico", "clicar"], ["where"]);
+    private static readonly Worded Whoever = new(["os", "as", "aqueles", "aquelas", "todos", "todas"], ["those", "everyone", "anyone", "people", "ones", "all", "whoever"]);
+    internal static readonly Worded Openings = new(
+        ["agora", "ai", "depois", "e", "entao", "favor", "me", "pode", "por", "so"],
+        ["now", "then", "and", "please", "just", "also", "so", "ok", "okay", "me", "first", "next"]);
+    internal static readonly Worded Orders = ReflexParser.RequestVerbs.Union(ReflexParser.NounLikeVerbs, Doubt.AskingWords, new Worded(
     [
-        .. ReflexParser.RequestVerbs, .. ReflexParser.NounLikeVerbs, .. Doubt.AskingWords,
         "acha", "ache", "acrescenta", "acrescente", "adiciona", "adicione", "agenda", "agende", "altera", "altere", "anota", "anote", "aprova", "aprove", "arquiva", "arquive", "arrasta", "arraste",
         "ativa", "ative", "atualiza", "atualize", "avisa", "avise", "baixa", "baixe", "cadastra", "cadastre", "cancela", "cancele", "compartilha", "compartilhe", "compra", "compre",
         "confirma", "confirme", "corrige", "corrija", "deixa", "deixe", "desativa", "desative", "duplica", "duplique", "edita", "edite", "encaminha", "encaminhe", "encontra", "encontre",
         "faz", "faca", "imprime", "imprima", "inclui", "inclua", "insere", "insira", "junta", "junte", "limpa", "limpe", "monta", "monte", "move", "mova", "organiza", "organize",
         "paga", "pague", "passa", "passe", "prepara", "prepare", "publica", "publique", "recusa", "recuse", "registra", "registre", "remove", "remova", "renomeia", "renomeie",
         "repete", "repita", "separa", "separe", "substitui", "substitua", "transfere", "transfira",
-    ];
-    private static readonly HashSet<string> Showing =
+    ],
+    [
+        "accept", "adjust", "alter", "approve", "archive", "arrange", "attach", "bookmark", "book", "buy", "cancel", "clean", "clear", "complete", "confirm", "correct", "deactivate",
+        "disable", "do", "download", "duplicate", "edit", "enable", "finish", "fix", "forward", "include", "insert", "install", "join", "log", "merge", "note", "notify", "order",
+        "organize", "pass", "pay", "post", "prepare", "publish", "purchase", "refuse", "register", "reject", "rename", "repeat", "schedule", "separate", "sign", "sort", "subscribe",
+        "transfer", "turn", "unsubscribe", "upload", "warn",
+    ]));
+    private static readonly Worded Showing = new(
     [
         "acessa", "acesse", "ajusta", "ajuste", "aponta", "aponte", "chama", "chame", "circula", "circule", "desenha", "desenhe", "ensina", "ensine", "exporta", "exporte", "filtra", "filtre", "importa", "importe",
         "leva", "leve", "mostra", "mostre", "ordena", "ordene", "pega", "pegue", "risca", "risque", "sublinha", "sublinhe", "traz", "traga",
-    ];
-    private static readonly HashSet<string> Placing = ["aqui", "ali", "em", "la", "na", "nas", "no", "nos"];
-    private static readonly HashSet<string> Courtesies = ["agora", "ai", "depois", "e", "entao", "eu", "favor", "por", "que", "sera", "so", "voce"];
+    ],
+    [
+        "access", "adjust", "point", "call", "circle", "draw", "teach", "export", "filter", "import", "take", "show", "sort", "get", "grab", "underline", "bring", "highlight",
+    ]);
+    private static readonly Worded Placing = new(["aqui", "ali", "em", "la", "na", "nas", "no", "nos"], ["here", "there", "in", "on", "inside", "under"]);
+    private static readonly Worded Courtesies = new(
+        ["agora", "ai", "depois", "e", "entao", "eu", "favor", "por", "que", "sera", "so", "voce"],
+        ["now", "then", "and", "please", "just", "also", "so", "ok", "okay", "well", "hey", "first", "next"]);
     private static readonly HashSet<string> Wishes = ["pode", "poderia", "podia", "consegue", "conseguiria", "quero", "queria", "gostaria", "preciso", "precisava"];
     private static readonly string[] Endings = ["sse", "ndo", "r"];
-    private static readonly HashSet<string> Makers = ["faz", "faca"], Findings = ["calculo", "comparacao", "conta", "contas", "media", "resumo", "soma"];
-    private static readonly HashSet<string> Tellers = ["envia", "envie", "manda", "mande", "passa", "passe", "responde", "responda"];
-    private static readonly HashSet<string> Writers = ["anota", "anote", "digita", "digite", "escreve", "escreva", "preenche", "preencha"], Messengers = ["avisa", "avise", "responde", "responda"];
-    private static readonly HashSet<string> Speakers = ["diga", "diz", "fala", "fale"], Towards = ["para", "pra", "pro"];
-    private static readonly HashSet<string> ForSeveral = ["cada", "aos", "pras", "pros"], Several = ["ambas", "ambos", "as", "elas", "eles", "os", "todas", "todos"];
-    private static readonly HashSet<string> Openers =
+    private static readonly Worded Makers = new(["faz", "faca"], ["do", "make"]);
+    private static readonly Worded Findings = new(
+        ["calculo", "comparacao", "conta", "contas", "media", "resumo", "soma"],
+        ["math", "calculation", "comparison", "total", "average", "summary", "sum", "list"]);
+    private static readonly Worded Tellers = new(["envia", "envie", "manda", "mande", "passa", "passe", "responde", "responda"], ["send", "pass", "reply", "answer"]);
+    private static readonly Worded Writers = new(["anota", "anote", "digita", "digite", "escreve", "escreva", "preenche", "preencha"], ["write", "note", "type", "fill", "jot", "enter"]);
+    private static readonly Worded Messengers = new(["avisa", "avise", "responde", "responda"], ["tell", "reply", "answer", "notify", "warn", "respond"]);
+    private static readonly Worded Speakers = new(["diga", "diz", "fala", "fale"], ["say", "tell"]), Towards = new(["para", "pra", "pro"], ["to"]);
+    private static readonly Worded ForSeveral = new(["cada", "aos", "pras", "pros"], ["each", "every", "everyone", "everybody"]), Relatives = new(["que"], ["that", "who", "whose", "with", "without"]);
+    private static readonly Worded Several = new(["ambas", "ambos", "as", "elas", "eles", "os", "todas", "todos"], ["both", "them", "all", "everyone", "everybody", "each"]);
+    private static readonly Worded Openers = new(
     [
         "abre", "abra", "abri", "aperta", "aperte", "clica", "clique", "desce", "desca", "entra", "entre", "escolhe", "escolha", "fecha", "feche", "rola", "role", "seleciona", "selecione",
         "sobe", "suba", "toca", "toque", "va", "vai", "volta", "volte",
-    ];
-    private static readonly HashSet<string> Rarer =
+    ],
+    [
+        "open", "press", "click", "tap", "go", "enter", "choose", "close", "scroll", "select", "hit", "back", "pick", "launch", "switch",
+    ]);
+    private static readonly Worded Rarer = new(
     [
         "aceita", "aceite", "agrupa", "agrupe", "alinha", "alinhe", "amplia", "amplie", "anexa", "anexe", "arruma", "arrume", "calcula", "calcule", "comeca", "comece", "conserta", "conserte", "continua",
         "continue", "corta", "corte", "curta", "curte", "destaca", "destaque", "divida", "divide", "esconda", "esconde", "favorita", "favorite", "finaliza", "finalize", "formata", "formate", "grava", "grave",
         "guarda", "guarde", "inverta", "inverte", "joga", "jogue", "maximiza", "maximize", "minimiza", "minimize", "pausa", "pause", "pula", "pule", "puxa", "puxe", "recarrega", "recarregue", "recorta",
         "recorte", "recupera", "recupere", "reduz", "reduza", "refaca", "refaz", "sai", "saia", "silencia", "silencie", "traduz", "traduza",
-    ];
-    private static readonly HashSet<string> Changers = [.. Orders.Except(Openers).Except(Doubt.AskingWords).Except(Seekers)];
-    internal static readonly HashSet<string> PlainWords =
+    ],
     [
-        .. Topics.Places, .. Orders, .. ReflexParser.NumberWords,
+        "accept", "group", "align", "expand", "attach", "fix", "calculate", "start", "continue", "cut", "like", "highlight", "split", "divide", "hide", "finish", "format", "record", "keep",
+        "invert", "throw", "maximize", "minimize", "pause", "skip", "pull", "reload", "refresh", "crop", "recover", "reduce", "redo", "leave", "mute", "translate", "sign", "log", "print",
+        "merge", "restore",
+    ]);
+    private static readonly Worded Changers = Orders.Except(Openers, Doubt.AskingWords, Seekers);
+    internal static readonly Worded PlainWords = Topics.Places.Union(Orders, ReflexParser.NumberWords, new Worded(
+    [
         "agora", "ainda", "ali", "aqui", "aquela", "aquele", "ate", "baixo", "cada", "cima", "direita", "esquerda", "fim", "meio", "topo", "calma", "coisa", "com", "como", "das", "depois", "dizer", "dos", "ela", "elas", "ele", "eles", "entao",
         "espera", "essa", "essas", "esse", "esses", "esta", "este", "favor", "foi", "isso", "isto", "lista", "mais", "mas", "menos", "mesma", "mesmo", "meu", "minha", "muito",
         "nada", "nao", "nas", "nos", "pagina", "para", "por", "pra", "preciso", "pro", "que", "queria", "quero", "quis", "sao", "sem", "ser", "seu", "sua", "tambem", "tela", "tem",
         "toda", "todas", "todo", "todos", "tudo", "umas", "uns",
-    ];
+    ],
+    [
+        "about", "again", "all", "also", "any", "bottom", "but", "can", "could", "down", "each", "end", "every", "everything", "for", "from", "have", "her", "here", "him", "his", "how",
+        "just", "left", "less", "like", "list", "middle", "more", "much", "need", "not", "nothing", "now", "off", "one", "ones", "only", "out", "over", "page", "please", "right", "same",
+        "screen", "some", "still", "than", "that", "the", "their", "them", "then", "there", "these", "they", "thing", "things", "this", "those", "too", "top", "until", "very", "want",
+        "was", "were", "what", "when", "where", "which", "who", "will", "with", "without", "would", "you", "your",
+    ]));
 
-    private static readonly HashSet<string> LastOnes = ["ultimo", "ultima", "ultimos", "ultimas", "penultimo", "penultima"], FirstOnes = ["primeiro", "primeira", "primeiros", "primeiras"];
-    private static readonly HashSet<string> Wholes =
+    private static readonly Worded LastOnes = new(["ultimo", "ultima", "ultimos", "ultimas", "penultimo", "penultima"], ["last", "penultimate", "latest"]);
+    private static readonly Worded FirstOnes = new(["primeiro", "primeira", "primeiros", "primeiras"], ["first"]);
+    private static readonly Worded Wholes = new(
     [
         "maior", "maiores", "menor", "menores", "melhor", "melhores", "pior", "piores", "quantos", "quantas", "quais", "todos", "todas", "algum", "alguma", "alguns", "algumas", "nenhum", "nenhuma",
-    ];
-    private static readonly HashSet<string> Existing = ["existe", "existem", "ha", "tem"], Comparisons = ["mais", "menos"], WhichOnes = ["qual", "quem"];
-    private static readonly HashSet<string> Amounts =
+    ],
     [
-        .. ReflexParser.NumberWords,
+        "biggest", "largest", "bigger", "larger", "smallest", "smaller", "best", "better", "worst", "worse", "highest", "lowest", "most", "least", "many", "all", "every", "each", "any",
+        "some", "none", "no", "cheapest", "oldest", "newest", "longest", "shortest", "total",
+    ]);
+    private static readonly HashSet<string> StatingForms = ["any", "are", "is"];
+    private static readonly Worded Existing = new(["existe", "existem", "ha", "tem"], ["there"]), Comparisons = new(["mais", "menos"], ["more", "less", "fewer"]), WhichOnes = new(["qual", "quem"], ["which", "who"]);
+    private static readonly Worded Amounts = ReflexParser.NumberWords.Union(new Worded(
+    [
         "abaixo", "acima", "alguem", "baixo", "cedo", "cima", "coisa", "coisas", "da", "de", "detalhe", "detalhes", "devagar", "do", "e", "em", "embaixo", "informacao", "informacoes", "isso", "nada", "ninguem",
         "ou", "para", "perto", "pouco", "pra", "que", "rapido", "tarde", "um", "uma", "umas", "uns", "vez", "vezes",
-    ];
+    ],
+    [
+        "a", "about", "above", "anyone", "anything", "below", "bit", "detail", "details", "down", "early", "for", "in", "info", "information", "it", "late", "little", "near", "nothing",
+        "of", "one", "or", "quickly", "slowly", "some", "than", "that", "thing", "things", "time", "times", "to", "up",
+    ]));
 
     public static bool IsAboutTheWholeList(this BrainRequest request)
     {
@@ -86,10 +128,10 @@ internal static class Reach
     private static bool IsAboutAll(string[] spoken)
     {
         var said = AskedIn(spoken);
-        return Wholes.Overlaps(said) || ClausesIn(spoken).Any(clause => clause is [var first, ..] && Existing.Contains(first)) || Compares(said) || IsAboutWhoever(said);
+        return Wholes.Overlaps(said) || ClausesIn(spoken).Any(clause => clause is [var first, .. var rest] && Existing.Contains(first) && (!IsEnglish || rest is [var form, ..] && StatingForms.Contains(form))) || Compares(said) || IsAboutWhoever(said);
     }
 
-    private static bool Compares(string[] said) => said.Where((word, place) =>
+    private static bool Compares(string[] said) => IsEnglish ? Comparisons.Overlaps(said) && (WhichOnes.Overlaps(said) || said.Contains("than")) : said.Where((word, place) =>
         Comparisons.Contains(word) && (place + 1 == said.Length ? WhichOnes.Overlaps(said) : !Amounts.Contains(said[place + 1]))).Any();
 
     private static bool IsUnderWay(BrainRequest request) =>
@@ -99,12 +141,11 @@ internal static class Reach
 
     public static bool AsksForAChange(this BrainRequest request) => ClausesIn([request.Utterance, .. request.Later]).Any(clause => clause.Where((word, place) =>
     {
-        var previous = place == 0 ? "e" : clause[place - 1];
-        if (!Changers.Contains(word) || !Openings.Contains(previous)) return false;
-        return !(previous == "me" && Tellers.Contains(word) || Makers.Contains(word) && clause.Skip(place + 1).Take(2).Any(Findings.Contains));
+        if (!Changers.Contains(word) || place > 0 && !Openings.Contains(clause[place - 1])) return false;
+        return !(clause.ElementAtOrDefault(IsEnglish ? place + 1 : place - 1) == "me" && Tellers.Contains(word) || Makers.Contains(word) && clause.Skip(place + 1).Take(2).Any(Findings.Contains));
     }).Any());
 
-    public static bool AsksForWords(this BrainRequest request) => request.Later is [] && ClausesIn([request.Utterance]).Any(clause => clause.Where((verb, place) =>
+    public static bool AsksForWords(this BrainRequest request) => request.Later is [] && ClausesIn([request.Utterance]).Any(clause => IsEnglish ? AsksForEnglishWords(clause) : clause.Where((verb, place) =>
     {
         var previous = place == 0 ? "e" : clause[place - 1];
         if (!Openings.Contains(previous) || clause[(place + 1)..] is not [var next, ..] rest) return false;
@@ -130,7 +171,7 @@ internal static class Reach
     internal static bool IsAnOrder(string word) => IsOrder(word) || Openers.Contains(word) || Rarer.Contains(word);
 
     internal static IEnumerable<string[]> ClausesIn(IEnumerable<string> spoken) =>
-        spoken.SelectMany(text => Please.Replace(text, " ").Split([.. ClauseEnds], StringSplitOptions.RemoveEmptyEntries)).Select(clause => Plain(Words(clause)));
+        spoken.SelectMany(text => (IsEnglish ? EnglishPlease : Please).Replace(text, " ").Split([.. ClauseEnds], StringSplitOptions.RemoveEmptyEntries)).Select(clause => Plain(Words(clause)));
 
     private static IEnumerable<string> OrdersIn(string[] clause) => clause.Where((word, place) => Orders.Contains(word) && (place == 0 || Openings.Contains(clause[place - 1])));
 
@@ -138,6 +179,7 @@ internal static class Reach
 
     internal static (string Verb, string[] What)? OrderIn(IEnumerable<string> clause)
     {
+        if (IsEnglish) return EnglishOrderIn(clause);
         string[]? wished = clause.SkipWhile(Courtesies.Contains).ToArray() switch
         {
             [var wish, "que" or "de", .. var more] when Wishes.Contains(wish) => more,
@@ -158,7 +200,7 @@ internal static class Reach
 
     private static string[] AskedIn(IEnumerable<string> spoken) => [.. spoken.SelectMany(text => ClausesIn([text]).SelectMany(clause => clause).TakeWhile(word => !Dictated.Contains(word)))];
 
-    private static bool IsAboutWhoever(string[] said) => said.Contains("quem") || said.Zip(said.Skip(1)).Any(pair => Whoever.Contains(pair.First) && pair.Second == "que");
+    private static bool IsAboutWhoever(string[] said) => said.Contains(ByLanguage("quem", "whoever")) || said.Zip(said.Skip(1)).Any(pair => Whoever.Contains(pair.First) && Relatives.Contains(pair.Second));
 
     public static bool IsBeyondTheScreen(this BrainRequest request)
     {
@@ -174,7 +216,7 @@ internal static class Reach
         HashSet<string> content = [.. said.Where(word => word.Length > 2 && !PlainWords.Contains(word))];
         (string Role, bool IsEnabled, string[] Name)[] items = [.. request.Snapshot.Elements.Select(element => (element.Role, element.IsEnabled, Words(element.Label)))];
         bool IsSaid(string[] name) => name.Any(word => word.Length > 2 && content.Any(other => Snapshot.IsSameWord(other, word)));
-        bool IsAct(string[] name) => name is [{ Length: > 3 } first, ..] && first[^2..] is "ar" or "er" or "ir" && !content.Any(word => Snapshot.IsSameWord(word, first));
+        bool IsAct(string[] name) => name is [var first, ..] && (IsEnglish ? IsAnOrder(first) : first is { Length: > 3 } && first[^2..] is "ar" or "er" or "ir") && !content.Any(word => Snapshot.IsSameWord(word, first));
         if (items.Any(item => Controls.Contains(item.Role) && IsSaid(item.Name))) return false;
         var isNamed = items.Any(item => Things.Contains(item.Role) && item.IsEnabled && item.Name.Length <= LongestName && !IsAct(item.Name) && IsSaid(item.Name));
         if (isLeaning) return isNamed;

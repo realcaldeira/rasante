@@ -51,23 +51,23 @@ struct RouteTests {
   private static let doubtful = BrainRequest(utterance: "salva o contrato da Ana", snapshot: notes, history: ["clicar em “Ana”"], screens: 1, isInDoubt: true)
   private static let stuck = BrainRequest(utterance: "salva o contrato da Ana", snapshot: notes, history: ["clicar em “Ana”"], failures: 1, screens: 1)
 
-  private func finish(_ brain: ClaudeBrain, _ request: BrainRequest) async throws {
+  private func finish(_ brain: ModelBrain, _ request: BrainRequest) async throws {
     for try await _ in brain.plan(for: request) {}
   }
 
   @Test func goesWhereTheAnswerStartsSooner() async throws {
     let quick = Route.openings[2], servers = Servers(quick: quick), route = Route()
-    let brain = ClaudeBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
+    let brain = ModelBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
     #expect(route.opening(for: Self.fast) == "")
     await brain.findRoute()
     #expect(route.opening(for: Self.fast) == quick && route.opening(for: Self.middle) == "")
-    let request = try ClaudeBrain.urlRequest(for: request, credential: .token("a"), opening: route.opening(for: Self.fast))
+    let request = try ModelBrain.urlRequest(for: request, credential: .token("a"), opening: route.opening(for: Self.fast))
     #expect(try Self.sent(request).system[0].text.hasPrefix(quick + "You operate"))
   }
 
   @Test func looksWithoutSayingAnythingAboutTheUser() async throws {
     let servers = Servers(quick: "")
-    let brain = ClaudeBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, owner: { "Tadeu Quaresma" }, route: Route())
+    let brain = ModelBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, owner: { "Tadeu Quaresma" }, route: Route())
     await brain.findRoute()
     #expect(servers.requests.count == Route.openings.count * 3)
     for body in servers.requests {
@@ -78,7 +78,7 @@ struct RouteTests {
 
   @Test func looksAgainOnlyAfterAnHour() async {
     let servers = Servers(quick: ""), once = Route.openings.count * 3
-    let brain = ClaudeBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: Route())
+    let brain = ModelBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: Route())
     let start = ContinuousClock.now
     await brain.findRoute(at: start)
     await brain.findRoute(at: start + .seconds(3500))
@@ -127,7 +127,7 @@ struct RouteTests {
 
   @Test func withoutTheNetworkItKeepsTheOneItHasAndLooksAgainLater() async {
     let servers = Servers(quick: nil), route = Route()
-    let brain = ClaudeBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
+    let brain = ModelBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
     await brain.findRoute()
     let once = servers.requests.count
     #expect(route.opening(for: Self.fast) == "")
@@ -137,18 +137,18 @@ struct RouteTests {
 
   @Test func theFirstRequestIsNotHeldByTheSearch() async throws {
     let servers = Servers(quick: Route.openings[1]), route = Route()
-    let brain = ClaudeBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
+    let brain = ModelBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
     try await finish(brain, request)
     #expect(try Self.sent(URLRequest(body: servers.requests[0])).stream == true)
     for _ in 0..<200 where route.opening(for: Self.fast).isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     #expect(route.opening(for: Self.fast) == Route.openings[1])
   }
 
-  private static let fast = ClaudeBrain.model(for: BrainRequest(utterance: "salva", snapshot: notes, history: [])), middle = ClaudeBrain.model(for: long)
+  private static let fast = ModelBrain.model(for: BrainRequest(utterance: "salva", snapshot: notes, history: [])), middle = ModelBrain.model(for: long)
 
   @Test func theModelOfLongTasksHasItsOwnRoute() async throws {
     let servers = Servers(quick: Route.openings[2], quickFarther: Route.openings[3]), route = Route()
-    let brain = ClaudeBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
+    let brain = ModelBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
     try await finish(brain, Self.long)
     for _ in 0..<200 where route.opening(for: Self.middle).isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     #expect(route.opening(for: Self.middle) == Route.openings[3] && route.opening(for: Self.fast) == "")
@@ -165,7 +165,7 @@ struct RouteTests {
 
   @Test(arguments: [true, false]) func theSearchForOneModelDoesNotCountForTheOther(startsWithTheLong: Bool) async throws {
     let servers = Servers(quick: Route.openings[2], quickFarther: Route.openings[3]), route = Route()
-    let brain = ClaudeBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
+    let brain = ModelBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
     for isLong in [startsWithTheLong, !startsWithTheLong] {
       try await finish(brain, isLong ? Self.long : request)
       for _ in 0..<200 where route.opening(for: isLong ? Self.middle : Self.fast).isEmpty { try await Task.sleep(for: .milliseconds(10)) }
@@ -175,7 +175,7 @@ struct RouteTests {
 
   @Test func theEndOfTheAnswerDoesNotWaitForTheSearch() async throws {
     let servers = Servers(quick: "")
-    let brain = ClaudeBrain(credential: { .token("a") }, transport: { request in
+    let brain = ModelBrain(credential: { .token("a") }, transport: { request in
       if try Self.sent(request).stream != true { try await Task.sleep(for: .seconds(20)) }
       return try await servers.answer(request)
     }, route: Route())
@@ -193,7 +193,7 @@ struct RouteTests {
 
   @Test func aModelThatIsNoLongerServedIsNotSearched() async throws {
     let servers = Servers(quick: "", gone: Self.middle)
-    let brain = ClaudeBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: Route())
+    let brain = ModelBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: Route())
     try await finish(brain, Self.long)
     try await Task.sleep(for: .milliseconds(50))
     #expect(servers.requests.count == 2)
@@ -201,8 +201,8 @@ struct RouteTests {
 
   @Test(arguments: [doubtful, stuck]) func theModelsThatAreSeldomUsedAreNotSearched(_ request: BrainRequest) async throws {
     let servers = Servers(quick: ""), route = Route()
-    let brain = ClaudeBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
-    #expect(![Self.fast, Self.middle].contains(ClaudeBrain.model(for: request)))
+    let brain = ModelBrain(credential: { .token("a") }, transport: { try await servers.answer($0) }, route: route)
+    #expect(![Self.fast, Self.middle].contains(ModelBrain.model(for: request)))
     try await finish(brain, request)
     try await Task.sleep(for: .milliseconds(50))
     #expect(servers.requests.count == 1)
@@ -210,7 +210,7 @@ struct RouteTests {
 
   @Test func withoutARouteNothingIsSearched() async throws {
     let servers = Servers(quick: "")
-    let brain = ClaudeBrain(credential: { .token("a") }, transport: { try await servers.answer($0) })
+    let brain = ModelBrain(credential: { .token("a") }, transport: { try await servers.answer($0) })
     try await finish(brain, request)
     try await Task.sleep(for: .milliseconds(50))
     #expect(servers.requests.count == 1)

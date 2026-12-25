@@ -97,6 +97,22 @@ public sealed class SpeechModelsTests : IDisposable
     [Fact]
     public void AModelThatDoesNotOpenIsAnErrorAndNotACrash() => Assert.ThrowsAny<IOException>(() => new Ear(folder));
 
+    [Fact]
+    public async Task EnglishOnlyDownloadsTheModelThatKnowsIt()
+    {
+        SpeechModels models = new(folder, [Part("small/a", "/a", "primeiro arquivo"), Part("large/b", "/b", "segundo")]);
+        await In(Language.English, async () =>
+        {
+            await models.DownloadAsync(new(site));
+            Assert.True(models.AreReady);
+        });
+        Assert.Equal(["/b 0"], site.Asked);
+        Assert.False(models.AreReady);
+        await models.DownloadAsync(new(site));
+        Assert.True(models.AreReady);
+        Assert.Equal(["/b 0", "/a 0"], site.Asked);
+    }
+
     /// <summary>Um arquivo trocado no caminho não é usado, e a tentativa seguinte começa do zero.</summary>
     [Fact]
     public async Task RefusesAnythingElse()

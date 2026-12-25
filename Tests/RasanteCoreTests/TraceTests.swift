@@ -129,7 +129,7 @@ struct TraceTests {
       #"data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"{\"do\":\"done\",\"text\":\"\"}\n"}}"#,
       #"data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":42}}"#,
     ]
-    let brain = ClaudeBrain(credential: { .apiKey("chave") }) { _ in
+    let brain = ModelBrain(credential: { .apiKey("chave") }) { _ in
       (200, AsyncThrowingStream { stream in
         events.forEach { stream.yield($0) }
         stream.finish()

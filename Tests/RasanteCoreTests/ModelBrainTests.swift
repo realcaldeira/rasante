@@ -3,15 +3,15 @@ import Synchronization
 import Testing
 @testable import RasanteCore
 
-struct ClaudeBrainTests {
+struct ModelBrainTests {
   private let request = BrainRequest(
     utterance: "grava o rascunho",
     snapshot: Snapshot(appID: "com.apple.mail", appName: "Mail", elements: [ScreenElement(ref: 1, role: "button", label: "Salvar")]),
     history: ["abrir Mail"]
   )
 
-  private func brain(status: Int = 200, key: String? = "chave", _ lines: [String]) -> ClaudeBrain {
-    ClaudeBrain(credential: { key.map(Credential.apiKey) }) { _ in
+  private func brain(status: Int = 200, key: String? = "chave", _ lines: [String]) -> ModelBrain {
+    ModelBrain(credential: { key.map(Credential.apiKey) }) { _ in
       (status, AsyncThrowingStream { stream in
         lines.forEach { stream.yield($0) }
         stream.finish()
@@ -19,7 +19,7 @@ struct ClaudeBrainTests {
     }
   }
 
-  private func collect(_ brain: ClaudeBrain) async throws -> [PlanLine] {
+  private func collect(_ brain: ModelBrain) async throws -> [PlanLine] {
     var lines: [PlanLine] = []
     for try await line in brain.plan(for: request) { lines.append(line) }
     return lines
@@ -31,7 +31,7 @@ struct ClaudeBrainTests {
   }
 
   private func body(_ request: BrainRequest) throws -> [String: Any] {
-    let data = try #require(try ClaudeBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody)
+    let data = try #require(try ModelBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody)
     return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
   }
 
@@ -72,7 +72,7 @@ struct ClaudeBrainTests {
   /// Sem o aviso, o token recusado seguia guardado e um login novo não adiantava na hora.
   @Test func saysWhenTheSignInIsRejected() async throws {
     await confirmation(expectedCount: 1...) { rejected in
-      let refused = ClaudeBrain(credential: { .token("velho") }, transport: { _ in (401, AsyncThrowingStream { $0.finish() }) }, onRejected: { rejected() }, renewal: .milliseconds(1))
+      let refused = ModelBrain(credential: { .token("velho") }, transport: { _ in (401, AsyncThrowingStream { $0.finish() }) }, onRejected: { rejected() }, renewal: .milliseconds(1))
       await #expect(throws: BrainError.unauthorized) { try await collect(refused) }
     }
   }
@@ -82,10 +82,10 @@ struct ClaudeBrainTests {
   }
 
   @Test func aBrowserSignInGoesAsBearerAndAKeyAsKey() throws {
-    let signedIn = try ClaudeBrain.urlRequest(for: request, credential: .token("t"))
+    let signedIn = try ModelBrain.urlRequest(for: request, credential: .token("t"))
     #expect(signedIn.value(forHTTPHeaderField: "authorization") == "Bearer t")
     #expect(signedIn.value(forHTTPHeaderField: "x-api-key") == nil)
-    let withKey = try ClaudeBrain.urlRequest(for: request, credential: .apiKey("k"))
+    let withKey = try ModelBrain.urlRequest(for: request, credential: .apiKey("k"))
     #expect(withKey.value(forHTTPHeaderField: "x-api-key") == "k")
     #expect(withKey.value(forHTTPHeaderField: "authorization") == nil)
   }
@@ -150,26 +150,26 @@ struct ClaudeBrainTests {
   @Test func anExpiredAccessIsRenewedOnce() async throws {
     let service = Service([.status(401), .status(200)]), line = try text("{\"do\":\"done\",\"text\":\"Salvo.\"}")
     let tokens = NSLock(), isRenewed = Flag()
-    let brain = ClaudeBrain(credential: { tokens.withLock { .token(isRenewed.isUp ? "novo" : "velho") } }, transport: { try service.answer($0, with: line) }, onRejected: { isRenewed.raise() })
+    let brain = ModelBrain(credential: { tokens.withLock { .token(isRenewed.isUp ? "novo" : "velho") } }, transport: { try service.answer($0, with: line) }, onRejected: { isRenewed.raise() })
     #expect(try await collect(brain) == [.done("Salvo.")])
     #expect(service.tokens == ["Bearer velho", "Bearer novo"])
     // O mesmo acesso não é tentado duas vezes.
     let refused = Service([.status(401)])
-    await #expect(throws: BrainError.unauthorized) { try await collect(ClaudeBrain(credential: { .token("velho") }, transport: { try refused.answer($0, with: line) }, renewal: .milliseconds(1))) }
+    await #expect(throws: BrainError.unauthorized) { try await collect(ModelBrain(credential: { .token("velho") }, transport: { try refused.answer($0, with: line) }, renewal: .milliseconds(1))) }
     #expect(refused.tokens.count == 1)
   }
 
   @Test(arguments: [(2, true), (3, true), (9, false)]) func anAccessBeingRenewedElsewhereIsWaitedFor(timesOld: Int, isAccepted: Bool) async throws {
     let service = Service([.status(401), .status(200)]), line = try text("{\"do\":\"done\",\"text\":\"Salvo.\"}"), asked = Counted(), forgotten = Counted()
-    let brain = ClaudeBrain(credential: { .token(asked.next() <= timesOld ? "velho" : "novo") }, transport: { try service.answer($0, with: line) }, onRejected: { _ = forgotten.next() }, renewal: .milliseconds(1))
+    let brain = ModelBrain(credential: { .token(asked.next() <= timesOld ? "velho" : "novo") }, transport: { try service.answer($0, with: line) }, onRejected: { _ = forgotten.next() }, renewal: .milliseconds(1))
     if isAccepted { #expect(try await collect(brain) == [.done("Salvo.")]) } else { await #expect(throws: BrainError.unauthorized) { try await collect(brain) } }
     #expect(service.tokens == ["Bearer velho"] + (isAccepted ? ["Bearer novo"] : []))
-    #expect(forgotten.count == min(timesOld, ClaudeBrain.mostWaits + 1))
+    #expect(forgotten.count == min(timesOld, ModelBrain.mostWaits + 1))
   }
 
   @Test func aRefusedKeyIsNotWaitedFor() async throws {
     let service = Service([.status(401)]), line = try text("{\"do\":\"done\",\"text\":\"Salvo.\"}"), asked = Counted()
-    let brain = ClaudeBrain(credential: { _ = asked.next(); return .apiKey("velha") }, transport: { try service.answer($0, with: line) }, renewal: .seconds(30))
+    let brain = ModelBrain(credential: { _ = asked.next(); return .apiKey("velha") }, transport: { try service.answer($0, with: line) }, renewal: .seconds(30))
     await #expect(throws: BrainError.unauthorized) { try await collect(brain) }
     #expect(asked.count == 2)
   }
@@ -178,13 +178,13 @@ struct ClaudeBrainTests {
   @Test(arguments: [[Service.Answer.dropped, .status(200)], [.status(529), .status(200)], [.status(500), .status(200)]])
   private func aStumbleOfTheServiceIsTriedOnceMore(answers: [Service.Answer]) async throws {
     let service = Service(answers), line = try text("{\"do\":\"done\",\"text\":\"Salvo.\"}")
-    #expect(try await collect(ClaudeBrain(credential: { .token("a") }, transport: { try service.answer($0, with: line) })) == [.done("Salvo.")])
+    #expect(try await collect(ModelBrain(credential: { .token("a") }, transport: { try service.answer($0, with: line) })) == [.done("Salvo.")])
     #expect(service.tokens.count == 2)
   }
 
   @Test func whatIsWrongInTheRequestIsNotTriedAgain() async throws {
     let service = Service([.status(400)])
-    await #expect(throws: BrainError.http(400)) { try await collect(ClaudeBrain(credential: { .token("a") }, transport: { try service.answer($0, with: "") })) }
+    await #expect(throws: BrainError.http(400)) { try await collect(ModelBrain(credential: { .token("a") }, transport: { try service.answer($0, with: "") })) }
     #expect(service.tokens.count == 1)
   }
 
@@ -217,7 +217,7 @@ struct ClaudeBrainTests {
 
   @Test func aModelThatIsGoneGivesItsPlaceToTheNext() async throws {
     let asked = Mutex<[String]>([]), answer = try text("{\"do\":\"look\"}\n")
-    let brain = ClaudeBrain(credential: { .apiKey("chave") }) { request in
+    let brain = ModelBrain(credential: { .apiKey("chave") }) { request in
       let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any], model = body?["model"] as? String ?? ""
       asked.withLock { $0.append(model) }
       return (model == "claude-sonnet-5-6" ? 200 : 404, AsyncThrowingStream { stream in
@@ -229,7 +229,7 @@ struct ClaudeBrainTests {
     for try await line in brain.plan(for: BrainRequest(utterance: "x", snapshot: request.snapshot, history: [], screens: 1)) { lines.append(line) }
     #expect(lines == [.look])
     #expect(asked.withLock { $0 } == ["claude-sonnet-5-5", "claude-sonnet-5-6"])
-    await #expect(throws: BrainError.http(404)) { try await collect(brain) }
+    await #expect(throws: BrainError.unavailable) { try await collect(brain) }
   }
 
   @Test(arguments: [0, 1]) func anotherModelChecksWhatWasSaidToBeFinished(screens: Int) throws {
@@ -281,7 +281,7 @@ struct ClaudeBrainTests {
   }
 
   private func wholeText(_ request: BrainRequest, owner: String = "", now: Date = .now) throws -> String {
-    let data = try #require(try ClaudeBrain.urlRequest(for: request, credential: .apiKey("chave"), owner: owner, now: now).httpBody)
+    let data = try #require(try ModelBrain.urlRequest(for: request, credential: .apiKey("chave"), owner: owner, now: now).httpBody)
     return String(decoding: data, as: UTF8.self)
   }
 

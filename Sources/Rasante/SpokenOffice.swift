@@ -44,7 +44,7 @@ extension Office.State {
           let hands = OwnWindowHands(windowTitled: Office.title) { [office] in await office.pretend($0) }
           if seesScreen { hands.onLook = { [office] in try (office.window.contentView ?? NSView()).photo() } }
           if isCrowded { hands.surroundings = { $0.amongOthers() } }
-          let service = DroppingBrain(brain: BrowserSignIn().brain) { asked.withLock { $0 += 1; return drops && $0 == 2 } }
+          let service = DroppingBrain(brain: Accounts().brain(for: Preferences.choice)) { asked.withLock { $0 += 1; return drops && $0 == 2 } }
           let brain = WatchedBrain(brain: service) { [weak self] in await self?.note($0) }
           let booth = VoiceBooth(voice: voice, parser: ReflexParser(installedApps: []), hands: hands, brain: brain, display: self)
           self.booth = booth

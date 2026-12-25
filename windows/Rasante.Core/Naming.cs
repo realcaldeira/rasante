@@ -2,8 +2,12 @@ namespace Rasante.Core;
 
 internal sealed class Naming(IEnumerable<string> names, string order)
 {
-    private static readonly HashSet<string> Skipped = ["o", "a", "os", "as", "um", "uma", "ele", "ela", "eles", "elas", "isso", "isto", "esse", "essa", "este", "esta"];
-    private static readonly HashSet<string> SaidAlone = ["salvar", "voltar", "continuar", "avancar", "confirmar", "enviar", "fechar"];
+    private static readonly Worded Skipped = new(
+        ["o", "a", "os", "as", "um", "uma", "ele", "ela", "eles", "elas", "isso", "isto", "esse", "essa", "este", "esta"],
+        ["the", "a", "an", "it", "this", "that", "these", "those", "them"]);
+    private static readonly Worded SaidAlone = new(
+        ["salvar", "voltar", "continuar", "avancar", "confirmar", "enviar", "fechar"],
+        ["save", "back", "continue", "next", "confirm", "send", "close", "submit"]);
 
     private readonly string[][] names = [.. names.Select(Words)];
     private readonly string[] order = Content(Words(order));
@@ -26,6 +30,7 @@ internal sealed class Naming(IEnumerable<string> names, string order)
 
     private bool IsOrder(string[] label)
     {
+        if (IsEnglish) return label is [var first, ..] && order.SequenceEqual(label) && (SaidAlone.Contains(first) || order.Length > 1 && Reach.IsAnOrder(first));
         if (order is not [var said, .. var asked] || label is not [{ Length: > 3 } verb, .. var written] || verb[^2..] is not ("ar" or "er" or "ir")) return false;
         if (asked.Length == 0 && !SaidAlone.Contains(verb)) return false;
         var plain = said.EndsWith("que", StringComparison.Ordinal) ? said[..^3] + "ce" : said.EndsWith("gue", StringComparison.Ordinal) ? said[..^3] + "ge" : said;

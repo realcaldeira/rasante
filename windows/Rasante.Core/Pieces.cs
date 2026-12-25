@@ -26,7 +26,7 @@ public sealed partial class ReflexParser
                 }
                 break;
             }
-            if (!Begins(index, plain, verb, hasStop: EndsAClause(spoken[index - 1]))) continue;
+            if (!Begins(index, plain, verb, hasStop: EndsAClause(spoken[index - 1]), isClosed: EndsAClause(spoken[index]))) continue;
             if (start < verb || HasAnOrder(string.Join(' ', spoken[start..index])))
             {
                 var place = StartOfPlace(index, plain, verb, spoken);
@@ -47,7 +47,7 @@ public sealed partial class ReflexParser
     }
 
     private bool HasAnOrder(string text) => Parse(text) is not null || Reach.ClausesIn([text]).Any(clause => Enumerable.Range(0, clause.Length).Any(place =>
-        Reach.IsAnOrder(clause[place]) && (place == 0 || clause[place - 1] == "voce" || !NeverBeforeRequest.Contains(clause[place - 1]) && !Doubt.Determiners.Contains(clause[place - 1]))));
+        Reach.IsAnOrder(clause[place]) && (place == 0 || clause[place - 1] == ByLanguage("voce", "you") || !NeverBeforeRequest.Contains(clause[place - 1]) && !Doubt.Determiners.Contains(clause[place - 1]))));
 
     internal bool IsOnlyAPlace(string text) =>
         Words(text).SkipWhile(Links.Contains).ToArray() is { Length: >= 2 and <= LongestPlace + 1 } said && BeforePlaces.Contains(said[0]) && !HasAnOrder(text);
@@ -59,11 +59,12 @@ public sealed partial class ReflexParser
         var place = Array.FindLastIndex(plain, index - 1, index - earliest, Insides.Contains);
         if (place < 0 || place + 1 >= index) return index;
         string[] next = [.. plain[(index + 1)..].TakeWhile(word => !Links.Contains(word))];
-        if (next.Zip(next.Skip(1)).Any(pair => Insides.Contains(pair.First) && IsAField(pair.Second))) return index;
+        if (Enumerable.Range(0, next.Length).Any(at => Insides.Contains(next[at]) && StartsAField(next[(at + 1)..]))) return index;
         if (Links.Contains(plain[place - 1]) || EndsAClause(spoken[place - 1])) return place;
-        return IsAField(plain[place + 1]) && FieldOrder(string.Join(' ', spoken[verb..place])) is not null ? place : index;
+        return StartsAField(plain[(place + 1)..]) && FieldOrder(string.Join(' ', spoken[verb..place])) is not null ? place : index;
     }
 
+    private static bool StartsAField(string[] said) => said.SkipWhile(word => IsEnglish && FieldArticles.Contains(word)).FirstOrDefault() is { } first && IsAField(first);
     private static bool IsAField(string word) => FormFields.Contains(word) || Containers.Contains(word);
     internal static bool EndsAClause(string word) => ".,;!?".Contains(word[^1]);
 
@@ -79,7 +80,7 @@ public sealed partial class ReflexParser
             if (known[start] is { } found) return found;
             for (var index = start + 1; index < spoken.Length; index++)
             {
-                var isLink = plain[index] == "e";
+                var isLink = plain[index] == ByLanguage("e", "and");
                 if (!isLink && !spoken[index - 1].EndsWith(',') && !NamesAField(plain[index..])) continue;
                 var first = Order(start, index).Trim(EdgePunctuation);
                 if (FieldOrder(first) is null) continue;
@@ -98,10 +99,11 @@ public sealed partial class ReflexParser
         string Order(int start, int end) => string.Join(' ', spoken.Take(1).Concat(spoken[start..end]));
     }
 
-    private static bool IsBetweenOrders(string word) => Links.Contains(word) || word == "tambem";
+    private static bool IsBetweenOrders(string word) => Links.Contains(word) || word == ByLanguage("tambem", "also");
 
     private static bool NamesAField(string[] words) => words is [var article, .. var after] && FieldArticles.Contains(article)
-        && after.SkipWhile(word => word == "campo").ToArray() is [var name, var link, ..] && FormFields.Contains(name) && FieldLinks.Contains(link);
+        && after.SkipWhile(word => word == "campo").ToArray() is [var name, .. var value] && FormFields.Contains(name)
+        && value.SkipWhile(word => IsEnglish && FieldNouns.Contains(word)).FirstOrDefault() is { } link && FieldLinks.Contains(link);
 
     private static bool FillsAForm(string piece) => FieldOrder(piece) is Step.FillField(var name, _, _) && Words(name) is [var first, ..] && FormFields.Contains(first);
 
@@ -111,10 +113,11 @@ public sealed partial class ReflexParser
     private static bool WritesANote(string piece) => FieldOrder(piece) is Step.FillField(var name, _, _) && Words(name) is [var first, ..] && NoteFields.Contains(first);
 
     /// <summary>Se um pedido novo começa nesta palavra.</summary>
-    private bool Begins(int index, string[] plain, int start, bool hasStop)
+    private bool Begins(int index, string[] plain, int start, bool hasStop, bool isClosed)
     {
         string word = plain[index], previous = plain[index - 1];
         if (previous == "me" && word is "explica" or "explique") return false;
+        if (IsEnglish) return BeginsInEnglish(index, plain, start, hasStop, isClosed);
         if (!RequestVerbs.Contains(word) && !NounLikeVerbs.Contains(word) || JoinsTwoNames(index, plain, start)) return false;
         if (Links.Contains(previous) || hasStop) return true;
         if (NounLikeVerbs.Contains(word) || NeverBeforeRequest.Contains(previous)) return false;
@@ -124,7 +127,7 @@ public sealed partial class ReflexParser
 
     private static bool JoinsTwoNames(int index, string[] plain, int start)
     {
-        if (index < 2 || plain[index - 1] != "e" || !NounLikeVerbs.Contains(plain[index])) return false;
+        if (index < 2 || plain[index - 1] != ByLanguage("e", "and") || !NounLikeVerbs.Contains(plain[index])) return false;
         if (index - 2 > start && Pairs.Contains((plain[index - 2], plain[index]))) return true;
         var isSeeking = Enumerable.Range(start, index - start).Any(place => SeekingVerbs.Contains(plain[place]) && (place == start || !NeverBeforeRequest.Contains(plain[place - 1])));
         return isSeeking && !(plain[(index + 1)..] is [var next, ..] && Doubt.Determiners.Contains(next) && !Insides.Contains(next));
@@ -176,7 +179,7 @@ public sealed partial class ReflexParser
     {
         string[] pieces = [.. Orders(text, hasEnded: false).SelectMany(EachField)];
         if (pieces.Length > 1) return pieces[0];
-        if (Opening(text) is var (app, _)) return $"abre {app}";
+        if (Opening(text) is var (app, _)) return ByLanguage("abre ", "open ") + app;
         // "Rola para baixo e…": nenhum nome na tela muda o sentido destes.
         if (SplitAtSpaces(text) is not [.., var last] || !IsLink(last) || WaitsForSomething(Words(text))) return null;
         var piece = text[..^last.Length].Trim(EdgePunctuation);
@@ -269,52 +272,72 @@ public sealed partial class ReflexParser
     private static bool IsDictation(string[] piece) =>
         piece.FirstOrDefault(word => !Links.Contains(word)) is { } verb && DictationVerbs.Contains(verb) || piece.Any(DictationWords.Contains);
 
-    private static readonly HashSet<string> FieldVerbs =
-        ["preenche", "preencha", "preenchi", "coloca", "coloque", "bota", "bote", "poe", "ponha", "troca", "troque", "muda", "mude"];
-    private static readonly HashSet<string> FormFields =
+    private static readonly Worded FieldVerbs = new(
+        ["preenche", "preencha", "preenchi", "coloca", "coloque", "bota", "bote", "poe", "ponha", "troca", "troque", "muda", "mude"],
+        ["fill", "put", "enter", "change", "set", "replace", "update"]);
+    private static readonly Worded FormFields = new(
     [
         "nome", "sobrenome", "cidade", "bairro", "rua", "estado", "pais", "endereco", "numero", "complemento", "cep", "telefone", "celular", "email", "cpf", "cnpj",
         "data", "assunto", "titulo", "cargo", "empresa", "quantidade", "valor", "preco", "idade", "profissao", "observacao", "recado",
-    ];
-    private static readonly HashSet<string> NoteFields = ["observacao", "recado"];
+    ],
+    [
+        "name", "surname", "lastname", "city", "neighborhood", "street", "state", "country", "address", "number", "zip", "zipcode", "postcode", "phone", "telephone", "cell", "mobile",
+        "email", "date", "subject", "title", "role", "company", "quantity", "amount", "price", "age", "profession", "occupation", "job", "note", "notes", "message",
+    ]);
+    private static readonly Worded NoteFields = new(["observacao", "recado"], ["note", "notes", "message"]);
     private const int LongestPlace = 4;
-    internal static readonly HashSet<string> PlacingVerbs = ["coloca", "coloque", "bota", "bote", "poe", "ponha", "escreve", "escreva", "digita", "digite"];
-    private static readonly HashSet<string> FieldArticles = ["o", "a", "os", "as"];
-    private static readonly HashSet<string> FieldLinks = ["com", "para", "pra", "por"];
+    internal static readonly Worded PlacingVerbs = new(["coloca", "coloque", "bota", "bote", "poe", "ponha", "escreve", "escreva", "digita", "digite"], ["put", "enter", "write", "type"]);
+    private static readonly Worded FieldArticles = new(["o", "a", "os", "as"], ["the", "my", "a"]);
+    private static readonly Worded FieldLinks = new(["com", "para", "pra", "por"], ["with", "to"]);
 
     /// <summary>A palavra como ela é comparada, sem a pontuação em volta.</summary>
     internal static string PlainWord(string word) => Fold(word).Trim(EdgePunctuation);
 
-    internal static readonly HashSet<string> RequestVerbs =
+    internal static readonly Worded RequestVerbs = new(
     [
         "clica", "clique", "aperta", "aperte", "abre", "abra", "abri", "rola", "role", "vola", "enrola", "desce", "desca", "sobe", "suba", "salva", "salve",
         "desfaz", "desfaca", "digita", "digite", "escreve", "escreva", "preenche", "preencha", "coloca", "coloque", "bota", "bote", "poe", "ponha",
         "escolhe", "escolha", "escolho", "escolhi", "preenchi", "seleciona", "selecione", "marque", "desmarca", "desmarque", "aumenta", "aumente", "diminui", "diminua",
         "fecha", "feche", "manda", "mande", "envia", "envie", "responde", "responda", "vai", "apaga", "apague", "exclui", "exclua", "troque", "mude",
         "explica", "explique",
-    ];
+    ],
+    [
+        "click", "press", "tap", "hit", "push", "open", "launch", "scroll", "save", "undo", "type", "write", "fill", "put", "enter", "choose", "select", "pick", "tick", "check", "uncheck",
+        "untick", "close", "send", "submit", "reply", "respond", "go", "delete", "erase", "remove", "increase", "decrease", "switch", "change", "set", "replace", "update", "explain",
+        "bring", "add",
+    ]);
     /// <summary>Também são nomes: "a marca", "a busca", "uma volta". Só valem como verbo depois de "e", "depois" ou vírgula.</summary>
-    internal static readonly HashSet<string> NounLikeVerbs =
+    internal static readonly Worded NounLikeVerbs = new(
     [
         "marca", "busca", "busque", "procura", "procure", "pesquisa", "pesquise", "troca", "muda", "volta", "volte", "cola", "cole", "copia", "copie",
         "cria", "crie", "liga", "ligue", "desliga", "desligue", "toca", "toque", "tira", "tire", "va",
-    ];
-    private static readonly HashSet<(string, string)> Pairs = [("ida", "volta"), ("copia", "cola"), ("corta", "cola"), ("liga", "desliga")];
-    private static readonly HashSet<string> SeekingVerbs = ["busca", "busque", "procura", "procure", "pesquisa", "pesquise"];
-    private static readonly HashSet<string> NeverBeforeRequest =
+    ],
+    [
+        "search", "find", "look", "copy", "paste", "cut", "mark", "call", "turn", "create", "make", "play", "start", "move", "drag", "show", "email", "message", "text", "print", "share",
+        "back",
+    ]);
+    private static readonly HashSet<(string, string)> Pairs = [("ida", "volta"), ("copia", "cola"), ("corta", "cola"), ("liga", "desliga"), ("copy", "paste"), ("cut", "paste"), ("back", "forth"), ("save", "close"), ("save", "exit")];
+    private static readonly Worded SeekingVerbs = new(["busca", "busque", "procura", "procure", "pesquisa", "pesquise"], ["search", "find", "look"]);
+    private static readonly Worded NeverBeforeRequest = new(
     [
         "o", "a", "os", "as", "um", "uma", "em", "no", "na", "nos", "nas", "de", "do", "da", "dos", "das", "para", "pra", "pro", "com", "por", "ou",
         "meu", "minha", "nao", "nem", "se", "quando", "botao", "link", "aba", "opcao", "menu", "campo", "eu", "ele", "ela", "voce", "gente",
-    ];
-    private static readonly HashSet<string> DictationVerbs =
+    ],
+    [
+        "the", "a", "an", "to", "of", "for", "in", "on", "at", "with", "from", "by", "or", "my", "your", "his", "her", "their", "not", "nor", "if", "when", "button", "link", "tab",
+        "option", "menu", "field", "i", "he", "she", "it", "you", "we", "they", "people",
+    ]);
+    private static readonly Worded DictationVerbs = new(
     [
         "digita", "digite", "digitar", "escreve", "escreva", "manda", "mande", "envia", "envie", "responde", "responda", "anota", "anote",
         "fala", "fale", "diz", "diga", "avisa", "avise", "pergunta", "pergunte", "cria", "crie",
-    ];
-    private static readonly HashSet<string> DictationWords = ["que", "dizendo", "escrito", "falando", "perguntando"];
-    /// <summary>O que muda de uma leitura para a outra sem mudar o pedido.</summary>
-    private static readonly HashSet<string> EmptyWords =
+    ],
     [
-        "o", "a", "os", "as", "um", "uma", "em", "no", "na", "nos", "nas", "de", "do", "da", "com", "para", "pra", "ai", "e", "campo", "canto", "tanto",
-    ];
+        "type", "write", "send", "email", "text", "message", "reply", "respond", "answer", "say", "tell", "ask", "note", "notify", "create", "draft", "jot",
+    ]);
+    private static readonly Worded DictationWords = new(["que", "dizendo", "escrito", "falando", "perguntando"], ["saying", "asking", "telling"]);
+    /// <summary>O que muda de uma leitura para a outra sem mudar o pedido.</summary>
+    private static readonly Worded EmptyWords = new(
+        ["o", "a", "os", "as", "um", "uma", "em", "no", "na", "nos", "nas", "de", "do", "da", "com", "para", "pra", "ai", "e", "campo", "canto", "tanto"],
+        ["the", "a", "an", "in", "on", "into", "to", "of", "with", "for", "at", "and", "field", "box", "button"]);
 }

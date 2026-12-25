@@ -14,7 +14,6 @@ public sealed unsafe class TrayIcon : IDisposable
     private const uint Add = 0, Modify = 1, Delete = 2, SetVersion = 4;
     private const uint HasMessage = 1, HasIcon = 2, HasTip = 4, ShowsTip = 0x80;
     private const int Selected = 0x400, SelectedByKey = 0x401;
-    private const uint Separator = 0x800, ReturnsChoice = 0x100, RightButton = 2, BottomAlign = 0x20;
 
     private readonly HwndSource window = new(new HwndSourceParameters("Rasante na bandeja") { WindowStyle = 0, Width = 0, Height = 0 });
     private readonly uint restarted = Native.RegisterWindowMessageW("TaskbarCreated");
@@ -32,6 +31,7 @@ public sealed unsafe class TrayIcon : IDisposable
     public event Action? OpenSettings;
     public event Action? StopWatching;
     public event Action? Quit;
+    public Func<IReadOnlyList<MenuLine>> Models { get; set; } = () => [];
 
     public TrayIcon()
     {
@@ -118,26 +118,16 @@ public sealed unsafe class TrayIcon : IDisposable
     {
         if (isMenuOpen) return;
         isMenuOpen = true;
-        var menu = Native.CreatePopupMenu();
+        MenuLine[] lines =
+        [
+            new(Tr("Escrever um pedido…", "Type a request…"), WriteRequest), new(Tr("Modelo da IA", "AI model"), Inside: Models()), new(Tr("Ajustes…", "Settings…"), OpenSettings),
+            .. goals.Count > 0 ? [new(Tr("Parar de olhar a tela", "Stop watching the screen"), StopWatching)] : (MenuLine[])[], MenuLine.Divider, new(Tr("Sair", "Quit"), Quit),
+        ];
         try
         {
-            _ = Native.AppendMenuW(menu, 0, 1, "Escrever um pedido…");
-            _ = Native.AppendMenuW(menu, 0, 2, "Ajustes…");
-            if (goals.Count > 0) _ = Native.AppendMenuW(menu, 0, 4, "Parar de olhar a tela");
-            _ = Native.AppendMenuW(menu, Separator, 0, null);
-            _ = Native.AppendMenuW(menu, 0, 3, "Sair");
-            // Sem isto o menu não fecha quando se clica fora dele. O aviso vazio no fim é da mesma receita da Microsoft.
-            _ = Native.SetForegroundWindow(window.Handle);
-            var choice = Native.TrackPopupMenuEx(menu, ReturnsChoice | RightButton | BottomAlign, x, y, window.Handle, 0);
-            _ = Native.PostMessageW(window.Handle, 0, 0, 0);
-            var chosen = choice switch { 1 => WriteRequest, 2 => OpenSettings, 3 => Quit, 4 => StopWatching, _ => null };
-            if (chosen is not null) window.Dispatcher.BeginInvoke(chosen);
+            if (PopupMenu.Choose(window.Handle, x, y, lines, isAbove: true) is { } chosen) window.Dispatcher.BeginInvoke(chosen);
         }
-        finally
-        {
-            _ = Native.DestroyMenu(menu);
-            isMenuOpen = false;
-        }
+        finally { isMenuOpen = false; }
     }
 
     /// <summary>O menu acompanha o tema do Windows. A função não tem nome público, então, se um dia sumir, ele só fica claro.</summary>
@@ -168,7 +158,7 @@ public sealed unsafe class TrayIcon : IDisposable
             if (!state.IsOn) Draw.Glyph(context, isWatching ? Glyph.Eye : Glyph.MicrophoneOff, 0, 0, 16, isDark ? Brushes.White : Brushes.Black);
             else
             {
-                context.DrawRoundedRectangle(state.IsHearing ? Ink.Orange : Ink.Gray, null, new(0, 0, 16, 16), 4, 4);
+                context.DrawRoundedRectangle(state.IsHearing ? Sea.Warmth : Ink.Gray, null, new(0, 0, 16, 16), 4, 4);
                 Draw.Glyph(context, isWatching ? Glyph.Eye : state.IsHearing ? Glyph.Microphone : Glyph.Warning, 1.5, 1.5, 13, state.IsHearing ? Ink.OnOrange : Brushes.White, Ink.Gray);
             }
             context.Pop();

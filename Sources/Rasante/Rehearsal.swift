@@ -42,9 +42,9 @@ import RasanteMac
       hands.onPoint = { [judge] in judge.arena.wasPointed($0, $1) }
       hands.onMouse = { [judge] in judge.arena.place(of: "verde") }
       hands.drawn = { [judge] in judge.arena.state.sketches }
-      let signIn = BrowserSignIn(route: Route())
-      await signIn.brain.findRoute()
-      let brain = WatchedBrain(brain: signIn.brain) { [weak self] in await self?.note($0) }
+      let service = Accounts(route: Route()).brain(for: Preferences.choice)
+      await service.findRoute()
+      let brain = WatchedBrain(brain: service) { [weak self] in await self?.note($0) }
       let booth = VoiceBooth(voice: mode == .voice ? voice : nil, parser: parser, hands: hands, brain: brain, display: self)
       booth.onHeard = { [weak self] in
         self?.heard.append($0)

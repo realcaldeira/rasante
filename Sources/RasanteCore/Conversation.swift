@@ -211,7 +211,7 @@ extension Display {
   /// Só o nome, sem pedido nenhum.
   public func called() {
     attentiveUntil = .now + attention
-    if isFree { display.show("Pode falar.", hidingAfter: .seconds(2)) }
+    if isFree { display.show(tr("Pode falar.", "Go ahead, I'm listening."), hidingAfter: .seconds(2)) }
   }
 
   public func wrote(_ text: String) {
@@ -247,7 +247,7 @@ extension Display {
     if answer == false || answer == true && voiceSince - askedAt > Self.quickestReply {
       display.answerQuestion(answer == true)
     } else if !activeQuestion.isEmpty {
-      display.repeatQuestion("Não entendi. \(activeQuestion) Diga “sim, pode” ou “não”.")
+      display.repeatQuestion(tr("Não entendi. \(activeQuestion) Diga “sim, pode” ou “não”.", "I didn't get that. \(activeQuestion) Say “yes, go ahead” or “no”."))
     }
   }
 
@@ -257,7 +257,7 @@ extension Display {
     if request.written ? parser.commands(in: request.heard).contains(.stop) : isStop(request.heard) {
       if running == nil, headStart == nil, !isWaitingForAnswer, !watches.isEmpty {
         forgetWatches()
-        display.show("Parei de olhar.", hidingAfter: .seconds(2))
+        display.show(tr("Parei de olhar.", "I stopped watching."), hidingAfter: .seconds(2))
       }
       return interrupt()
     }
@@ -271,7 +271,7 @@ extension Display {
     if let followUps {
       followUps.add(request.heard)
       current += " · \(request.heard.readings.first?.text ?? "")"
-      return followUps.isPaused ? showPaused() : tell("Ajustando")
+      return followUps.isPaused ? showPaused() : tell(tr("Ajustando", "Adjusting"))
     }
     enqueue(request)
   }
@@ -290,7 +290,7 @@ extension Display {
         openQuestion = nil
         current = request.heard.readings.first?.text ?? ""
         let saved = routines().filter { $0.key == trigger }
-        var result = Outcome.failed("Não reconheci a rotina. Confira o nome nos ajustes.")
+        var result = Outcome.failed(tr("Não reconheci a rotina. Confira o nome nos ajustes.", "I didn't recognize that routine. Check its name in the settings."))
         if saved.count == 1, let routine = saved.first, !trigger.isEmpty {
           result = await Trace.$current.withValue(trace) { await engine.runRoutine(routine) }
         }
@@ -333,11 +333,7 @@ extension Display {
       report(outcome, of: heard)
       if case .done = outcome, correction == nil, !Task.isCancelled,
          let command = heard.readings.first?.text, parser.sequence(in: command).isEmpty {
-        switch parser.parse(command) {
-        case .openApp(let name): onLocalStep("Abre \(name)")
-        case .scroll: onLocalStep(command)
-        default: break
-        }
+        parser.parse(command).flatMap { Self.localStep(for: $0, said: command) }.map(onLocalStep)
       }
       attentiveUntil = outcome == .ignored ? .now : .now + attention
       remember(outcome)
@@ -360,12 +356,20 @@ extension Display {
     activeQuestion = question
     defer { expiry.cancel(); activeQuestion = "" }
     askedAt = .now
-    let answer = await display.ask(isListening ? "\(question) Diga “sim, pode” ou “não”." : question)
+    let answer = await display.ask(isListening ? tr("\(question) Diga “sim, pode” ou “não”.", "\(question) Say “yes, go ahead” or “no”.") : question)
     Self.log.notice("pergunta respondida em \((.now - self.askedAt).formatted(.units(allowed: [.milliseconds])), privacy: .public): \(answer, privacy: .public)")
     return answer
   }
 
   private var remembered: [String] { recent.filter { .now - $0.at < Self.memory }.map(\.text) }
+
+  static func localStep(for step: Step, said command: String) -> String? {
+    switch step {
+    case .openApp(let name): tr("Abre \(name)", "Open \(name)")
+    case .scroll: command
+    default: nil
+    }
+  }
 
   private func remember(_ outcome: Outcome) {
     let ending: String? = switch outcome {
@@ -396,7 +400,7 @@ extension Display {
     showPaused()
   }
 
-  private func showPaused() { display.caption("\(current)\nPausado. Diga “continua” ou “para”.", .working, hidingAfter: nil) }
+  private func showPaused() { display.caption(tr("\(current)\nPausado. Diga “continua” ou “para”.", "\(current)\nPaused. Say “continue” or “stop”."), .working, hidingAfter: nil) }
 
   public func stopWatching() { forgetWatches() }
 
@@ -410,7 +414,7 @@ extension Display {
   public func yourTurn() {
     // A mão da pessoa no mouse agora faz parte.
     onRest()
-    tell("Sua vez. Eu espero")
+    tell(tr("Sua vez. Eu espero", "Your turn. I'll wait"))
     display.turnPage()
   }
 
@@ -423,7 +427,7 @@ extension Display {
       if !Task.isCancelled { self?.end(id, ending) }
     }))
     display.watching(watches.map(\.watch.goal))
-    display.show("De olho. Aviso quando \(watch.goal).", hidingAfter: .seconds(4))
+    display.show(tr("De olho. Aviso quando \(watch.goal).", "Watching. I'll tell you when \(watch.goal)."), hidingAfter: .seconds(4))
   }
 
   private func end(_ id: UUID, _ ending: WatchEnding) {
@@ -434,8 +438,8 @@ extension Display {
     case .happened(let news):
       display.alert(news)
       if !watch.then.isEmpty { enqueue(Request(heard: Heard(watch.then))) }
-    case .failed(let reason): display.alert("Parei de olhar. \(reason)")
-    case .expired: display.alert("Parei de olhar: passaram duas horas sem \(watch.goal).")
+    case .failed(let reason): display.alert(tr("Parei de olhar. \(reason)", "I stopped watching. \(reason)"))
+    case .expired: display.alert(tr("Parei de olhar: passaram duas horas sem \(watch.goal).", "I stopped watching: two hours went by without \(watch.goal)."))
     case .stopped: break
     }
   }
@@ -445,16 +449,16 @@ extension Display {
 
   private func report(_ outcome: Outcome, of request: Heard) {
     switch outcome {
-    case .done(""): display.caption("Feito.", .done, hidingAfter: .seconds(1))
+    case .done(""): display.caption(tr("Feito.", "Done."), .done, hidingAfter: .seconds(1))
     case .done(let summary): display.show(summary, hidingAfter: Self.readingTime(summary))
     case .asked(let question):
       // Com a caixa de escrever aberta, a pergunta não aparece, e o que você escreve ali é outro assunto.
       if !display.isTyping { openQuestion = OpenQuestion(question, about: request) }
       display.show(question, hidingAfter: OpenQuestion.lifetime)
-    case .ignored: display.caption("Não era comigo.", .done, hidingAfter: .seconds(1))
-    case .declined: display.caption("Certo, não fiz.", .done, hidingAfter: .seconds(2))
-    case .blocked: display.show("Nisso eu não mexo: envolve senha.", hidingAfter: .seconds(4))
-    case .cancelled: display.caption("Parei.", .done, hidingAfter: .seconds(1))
+    case .ignored: display.caption(tr("Não era comigo.", "That wasn't for me."), .done, hidingAfter: .seconds(1))
+    case .declined: display.caption(tr("Certo, não fiz.", "OK, I didn't do it."), .done, hidingAfter: .seconds(2))
+    case .blocked: display.show(tr("Nisso eu não mexo: envolve senha.", "I don't touch that: it involves a password."), hidingAfter: .seconds(4))
+    case .cancelled: display.caption(tr("Parei.", "Stopped."), .done, hidingAfter: .seconds(1))
     case .failed(let reason): display.show(reason, hidingAfter: .seconds(8))
     case .watching(let watch): begin(watch)
     }

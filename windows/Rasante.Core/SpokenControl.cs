@@ -20,18 +20,26 @@ public static class SpokenControls
 
     private static IEnumerable<string> Spoken(Reading reading) => Words(reading.Text).SkipWhile(Openings.Contains);
 
-    private static readonly HashSet<string> Openings = ["ta", "bom", "ok", "vai", "isso", "entao", "nao"];
-    private static readonly HashSet<string> FirstWords = ["espera", "espere", "pera", "perai", "pausa", "pause", "calma", "aguarda", "aguarde"];
-    private static readonly HashSet<string> Playing = ["pausa", "pause", "pausar"];
-    private static readonly HashSet<string> Pauses =
+    private static readonly Worded Openings = new(["ta", "bom", "ok", "vai", "isso", "entao", "nao"], ["ok", "okay", "now", "so", "yes", "yeah", "alright", "right", "no", "please", "well", "just", "oh"]);
+    private static readonly Worded FirstWords = new(["espera", "espere", "pera", "perai", "pausa", "pause", "calma", "aguarda", "aguarde"], ["wait", "pause", "hold", "hang"]);
+    private static readonly Worded Playing = new(["pausa", "pause", "pausar"], ["pause"]);
+    private static readonly Worded Pauses = new(
     [
         "espera", "espere", "esperar", "espera ai", "espera um pouco", "espera um pouquinho", "espera um momento", "espera um minuto",
         "pera", "pera ai", "perai", "calma", "calma ai", "um momento", "um minuto", "so um momento", "so um minuto", "um instante",
         "pausa", "pause", "pausar", "aguarda", "aguarde", "aguarda ai", "segura", "segura ai",
-    ];
-    private static readonly HashSet<string> GoingOn =
+    ],
+    [
+        "wait", "wait a second", "wait a sec", "wait a minute", "wait a moment", "wait a bit", "wait up", "hold on", "hold on a second", "hold on a minute", "hold on a moment", "hold it",
+        "hang on", "hang on a second", "hang on a minute", "pause", "pause it", "a second", "a minute", "a moment", "one second", "one sec", "one minute", "one moment", "give me a second",
+        "give me a minute", "don t continue", "do not continue",
+    ]);
+    private static readonly Worded GoingOn = new(
     [
         "continua", "continue", "continuar", "pode continuar", "continua ai", "segue", "siga", "pode seguir", "segue ai", "retoma", "retome",
         "retomar", "pode retomar", "pode prosseguir", "prossiga", "prossegue", "pode ir",
-    ];
+    ],
+    [
+        "continue", "you can continue", "go on", "you can go on", "keep going", "resume", "you can resume", "carry on", "proceed", "you can proceed", "go ahead", "you can go ahead",
+    ]);
 }

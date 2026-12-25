@@ -18,7 +18,7 @@ extension ReflexParser {
         }
         break
       }
-      guard begins(at: index, of: plain, after: verb, hasStop: Self.stops(after: spoken[index - 1])) else { continue }
+      guard begins(at: index, of: plain, after: verb, hasStop: Self.stops(after: spoken[index - 1]), isClosed: Self.stops(after: spoken[index])) else { continue }
       if start < verb || hasAnOrder(spoken[start..<index].joined(separator: " ")) {
         let place = startOfPlace(before: index, of: plain, after: verb, in: spoken)
         if let text = textSoFar(in: plain[start..<place]), !isAClearOrder(spoken[place...], after: text, hasEnded: hasEnded) { continue }
@@ -39,7 +39,7 @@ extension ReflexParser {
   func hasAnOrder(_ text: String) -> Bool {
     parse(text) != nil || BrainRequest.clauses(in: [text]).contains { clause in
       clause.indices.contains { place in
-        BrainRequest.isAnOrder(clause[place]) && (place == 0 || clause[place - 1] == "voce" || !Self.neverBeforeRequest.contains(clause[place - 1]) && !determiners.contains(clause[place - 1]))
+        BrainRequest.isAnOrder(clause[place]) && (place == 0 || clause[place - 1] == byLanguage("voce", "you") || !Self.neverBeforeRequest.contains(clause[place - 1]) && !determiners.contains(clause[place - 1]))
       }
     }
   }
@@ -53,11 +53,12 @@ extension ReflexParser {
     let earliest = max(verb + 1, index - Self.longestPlace - 1)
     guard Self.placingVerbs.contains(plain[index]), earliest < index, let place = plain[earliest..<index].lastIndex(where: Self.insides.contains), place + 1 < index else { return index }
     let next = plain[(index + 1)...].prefix { !Self.linkWords.contains($0) }
-    if zip(next, next.dropFirst()).contains(where: { Self.insides.contains($0) && Self.isAField($1) }) { return index }
+    if next.indices.contains(where: { Self.insides.contains(next[$0]) && Self.startsAField(next[($0 + 1)...]) }) { return index }
     if Self.linkWords.contains(plain[place - 1]) || Self.stops(after: spoken[place - 1]) { return place }
-    return Self.isAField(plain[place + 1]) && fieldOrder(spoken[verb..<place].joined(separator: " ")) != nil ? place : index
+    return Self.startsAField(plain[(place + 1)...]) && fieldOrder(spoken[verb..<place].joined(separator: " ")) != nil ? place : index
   }
 
+  private static func startsAField(_ said: ArraySlice<String>) -> Bool { (Language.isEnglish ? said.drop(while: fieldArticles.contains) : said).first.map(isAField) ?? false }
   private static func isAField(_ word: String) -> Bool { formFields.contains(word) || containers.contains(word) }
   static func stops(after word: Substring) -> Bool { word.last.map(".,;!?".contains) ?? false }
 
@@ -74,7 +75,7 @@ extension ReflexParser {
       if let found = known[start] { return found }
       var found = [order(start..<spoken.count)]
       for index in spoken.indices.dropFirst(start + 1) {
-        let isLink = plain[index] == "e"
+        let isLink = plain[index] == byLanguage("e", "and")
         guard isLink || spoken[index - 1].last == "," || namesAField(plain[index...]) else { continue }
         let first = order(start..<index).trimmingCharacters(in: edgePunctuation)
         guard fieldOrder(first) != nil else { continue }
@@ -92,8 +93,8 @@ extension ReflexParser {
 
   private func namesAField(_ words: ArraySlice<String>) -> Bool {
     guard let article = words.first, Self.fieldArticles.contains(article) else { return false }
-    let name = words.dropFirst().drop { $0 == "campo" }
-    return name.first.map(Self.formFields.contains) ?? false && name.dropFirst().first.map(Self.valueLinks.contains) ?? false
+    let name = words.dropFirst().drop { $0 == "campo" }, value = Language.isEnglish ? name.dropFirst().drop(while: Self.fieldNouns.contains) : name.dropFirst()
+    return name.first.map(Self.formFields.contains) ?? false && value.first.map(Self.valueLinks.contains) ?? false
   }
 
   private func fillsAForm(_ piece: String) -> Bool {
@@ -112,9 +113,10 @@ extension ReflexParser {
   }
 
   /// Se um pedido novo começa nesta palavra.
-  private func begins(at index: Int, of plain: [String], after start: Int, hasStop: Bool) -> Bool {
+  private func begins(at index: Int, of plain: [String], after start: Int, hasStop: Bool, isClosed: Bool) -> Bool {
     let word = plain[index], previous = plain[index - 1]
     if previous == "me", ["explica", "explique"].contains(word) { return false }
+    if Language.isEnglish { return beginsInEnglish(at: index, of: plain, after: start, hasStop: hasStop, isClosed: isClosed) }
     guard Self.requestVerbs.contains(word) || Self.nounLikeVerbs.contains(word) else { return false }
     if joinsTwoNames(at: index, of: plain, after: start) { return false }
     if Self.linkWords.contains(previous) || hasStop { return true }
@@ -123,8 +125,8 @@ extension ReflexParser {
     return index - start > 1 || parse(plain[start]) != nil
   }
 
-  private func joinsTwoNames(at index: Int, of plain: [String], after start: Int) -> Bool {
-    guard index > 1, plain[index - 1] == "e", Self.nounLikeVerbs.contains(plain[index]) else { return false }
+  func joinsTwoNames(at index: Int, of plain: [String], after start: Int) -> Bool {
+    guard index > 1, plain[index - 1] == byLanguage("e", "and"), Self.nounLikeVerbs.contains(plain[index]) else { return false }
     if index - 2 > start, Self.pairs.contains([plain[index - 2], plain[index]]) { return true }
     let isSeeking = (start..<index).contains { Self.seekingVerbs.contains(plain[$0]) && ($0 == start || !Self.neverBeforeRequest.contains(plain[$0 - 1])) }
     return isSeeking && !(plain.dropFirst(index + 1).first.map(determiners.subtracting(Self.insides).contains) ?? false)
@@ -169,7 +171,7 @@ extension ReflexParser {
   private func closedPiece(in text: String) -> String? {
     let pieces = orders(in: text, hasEnded: false).flatMap(eachField)
     if pieces.count > 1 { return pieces[0] }
-    if let opening = opening(in: text) { return "abre \(opening.app)" }
+    if let opening = opening(in: text) { return byLanguage("abre ", "open ") + opening.app }
     // "Rola para baixo e…": nenhum nome na tela muda o sentido destes.
     guard let last = text.split(whereSeparator: \.isWhitespace).last, Self.linkWords.contains(plainWord(String(last))), !waitsForSomething(words(text)) else { return nil }
     let piece = text.dropLast(last.count).trimmingCharacters(in: edgePunctuation)
@@ -257,46 +259,62 @@ extension ReflexParser {
     piece.first { !linkWords.contains($0) }.map(dictationVerbs.contains) ?? false || piece.contains { dictationWords.contains($0) }
   }
 
-  private static let fieldVerbs: Set = [
+  private static let fieldVerbs = Worded([
     "preenche", "preencha", "preenchi", "coloca", "coloque", "bota", "bote", "poe", "ponha", "troca", "troque", "muda", "mude",
-  ]
-  static let formFields: Set = [
+  ], english: ["fill", "put", "enter", "change", "set", "replace", "update"])
+  static let formFields = Worded([
     "nome", "sobrenome", "cidade", "bairro", "rua", "estado", "pais", "endereco", "numero", "complemento", "cep", "telefone", "celular", "email", "cpf", "cnpj",
     "data", "assunto", "titulo", "cargo", "empresa", "quantidade", "valor", "preco", "idade", "profissao", "observacao", "recado",
-  ]
-  private static let noteFields: Set = ["observacao", "recado"]
+  ], english: [
+    "name", "surname", "lastname", "city", "neighborhood", "street", "state", "country", "address", "number", "zip", "zipcode", "postcode", "phone", "telephone",
+    "cell", "mobile", "email", "date", "subject", "title", "role", "company", "quantity", "amount", "price", "age", "profession", "occupation", "job", "note",
+    "notes", "message",
+  ])
+  private static let noteFields = Worded(["observacao", "recado"], english: ["note", "notes", "message"])
   static let longestPlace = 4
-  static let placingVerbs: Set = ["coloca", "coloque", "bota", "bote", "poe", "ponha", "escreve", "escreva", "digita", "digite"]
-  private static let fieldArticles: Set = ["o", "a", "os", "as"]
-  private static let valueLinks: Set = ["com", "para", "pra", "por"]
-  static let linkWords: Set = ["e", "depois", "ai", "entao"]
-  private static let betweenOrders = linkWords.union(["tambem"])
-  static let requestVerbs: Set = [
+  static let placingVerbs = Worded(["coloca", "coloque", "bota", "bote", "poe", "ponha", "escreve", "escreva", "digita", "digite"], english: ["put", "enter", "write", "type"])
+  static let fieldArticles = Worded(["o", "a", "os", "as"], english: ["the", "my", "a"])
+  private static let valueLinks = Worded(["com", "para", "pra", "por"], english: ["with", "to"])
+  static let linkWords = Worded(["e", "depois", "ai", "entao"], english: ["and", "then"])
+  private static let betweenOrders = linkWords.union(Worded(["tambem"], english: ["also"]))
+  static let requestVerbs = Worded([
     "clica", "clique", "aperta", "aperte", "abre", "abra", "abri", "rola", "role", "vola", "enrola", "desce", "desca", "sobe", "suba", "salva", "salve",
     "desfaz", "desfaca", "digita", "digite", "escreve", "escreva", "preenche", "preencha", "coloca", "coloque", "bota", "bote", "poe", "ponha",
     "escolhe", "escolha", "escolho", "escolhi", "preenchi", "seleciona", "selecione", "marque", "desmarca", "desmarque", "aumenta", "aumente", "diminui", "diminua",
     "fecha", "feche", "manda", "mande", "envia", "envie", "responde", "responda", "vai", "apaga", "apague", "exclui", "exclua", "troque", "mude",
     "explica", "explique",
-  ]
+  ], english: [
+    "click", "press", "tap", "hit", "push", "open", "launch", "scroll", "save", "undo", "type", "write", "fill", "put", "enter", "choose", "select", "pick",
+    "tick", "check", "uncheck", "untick", "close", "send", "submit", "reply", "respond", "go", "delete", "erase", "remove", "increase", "decrease", "switch",
+    "change", "set", "replace", "update", "explain", "bring", "add",
+  ])
   /// Também são nomes: "a marca", "a busca", "uma volta". Só valem como verbo depois de "e", "depois" ou vírgula.
-  static let nounLikeVerbs: Set = [
+  static let nounLikeVerbs = Worded([
     "marca", "busca", "busque", "procura", "procure", "pesquisa", "pesquise", "troca", "muda", "volta", "volte", "cola", "cole", "copia", "copie",
     "cria", "crie", "liga", "ligue", "desliga", "desligue", "toca", "toque", "tira", "tire", "va",
-  ]
-  static let pairs: Set = [["ida", "volta"], ["copia", "cola"], ["corta", "cola"], ["liga", "desliga"]]
-  private static let neverBeforeRequest: Set = [
+  ], english: [
+    "search", "find", "look", "copy", "paste", "cut", "mark", "call", "turn", "create", "make", "play", "start", "move", "drag", "show", "email", "message",
+    "text", "print", "share", "back",
+  ])
+  static let pairs: Set = [["ida", "volta"], ["copia", "cola"], ["corta", "cola"], ["liga", "desliga"], ["copy", "paste"], ["cut", "paste"], ["back", "forth"], ["save", "close"], ["save", "exit"]]
+  static let neverBeforeRequest = Worded([
     "o", "a", "os", "as", "um", "uma", "em", "no", "na", "nos", "nas", "de", "do", "da", "dos", "das", "para", "pra", "pro", "com", "por", "ou",
     "meu", "minha", "nao", "nem", "se", "quando", "botao", "link", "aba", "opcao", "menu", "campo", "eu", "ele", "ela", "voce", "gente",
-  ]
-  private static let dictationVerbs: Set = [
+  ], english: [
+    "the", "a", "an", "to", "of", "for", "in", "on", "at", "with", "from", "by", "or", "my", "your", "his", "her", "their", "not", "nor", "if", "when", "button",
+    "link", "tab", "option", "menu", "field", "i", "he", "she", "it", "you", "we", "they", "people",
+  ])
+  private static let dictationVerbs = Worded([
     "digita", "digite", "digitar", "escreve", "escreva", "manda", "mande", "envia", "envie", "responde", "responda", "anota", "anote",
     "fala", "fale", "diz", "diga", "avisa", "avise", "pergunta", "pergunte", "cria", "crie",
-  ]
-  private static let dictationWords: Set = ["que", "dizendo", "escrito", "falando", "perguntando"]
+  ], english: [
+    "type", "write", "send", "email", "text", "message", "reply", "respond", "answer", "say", "tell", "ask", "note", "notify", "create", "draft", "jot",
+  ])
+  private static let dictationWords = Worded(["que", "dizendo", "escrito", "falando", "perguntando"], english: ["saying", "asking", "telling"])
   /// O que muda de uma leitura para a outra sem mudar o pedido.
-  private static let emptyWords: Set = [
+  private static let emptyWords = Worded([
     "o", "a", "os", "as", "um", "uma", "em", "no", "na", "nos", "nas", "de", "do", "da", "com", "para", "pra", "ai", "e", "campo", "canto", "tanto",
-  ]
+  ], english: ["the", "a", "an", "in", "on", "into", "to", "of", "with", "for", "at", "and", "field", "box", "button"])
 }
 
 /// A palavra como ela é comparada, sem a pontuação em volta.

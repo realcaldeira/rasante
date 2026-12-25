@@ -9,7 +9,8 @@ public struct ModelCall: Codable, Equatable, Sendable {
     var prompt: Int { input + cacheRead + cacheWrite }
   }
 
-  public let model: String
+  public internal(set) var model: String
+  public internal(set) var isInPlan: Bool?
   public var firstToken: Double?
   public var total = 0.0
   public var usage = Usage()
@@ -17,9 +18,9 @@ public struct ModelCall: Codable, Equatable, Sendable {
 
   init(model: String) { self.model = model }
 
-  private enum CodingKeys: CodingKey { case model, firstToken, total, usage }
+  private enum CodingKeys: CodingKey { case model, isInPlan, firstToken, total, usage }
 
-  public var cost: Double? { Self.cost(of: usage, model: model) }
+  public var cost: Double? { isInPlan == true ? 0 : Self.cost(of: usage, model: model) }
 
   private typealias Price = (input: Double, output: Double, cacheRead: Double, cacheWrite: Double)
   private static let longPrompt = 100_000
@@ -30,6 +31,12 @@ public struct ModelCall: Codable, Equatable, Sendable {
     case "claude-haiku-5-5": price = usage.prompt > longPrompt ? (0.5, 2.5, 0.05, 0.625) : (0.1, 0.5, 0.01, 0.125)
     case "claude-sonnet-5-5", "claude-sonnet-5-6": price = (2, 10, 0.1, 2.5)
     case "claude-opus-5-6": price = (4, 20, 0.2, 5)
+    case "gpt-6-luna": price = (0.1, 0.5, 0.01, 0.1)
+    case "gpt-6.1-terra": price = (1, 5, 0.05, 1)
+    case "gpt-6.2-sol": price = (2, 10, 0.1, 2)
+    case "gpt-6.3-astra": price = (8, 40, 0.4, 8)
+    case "gemini-3.5-flash-lite": price = (0.3, 2.5, 0.03, 0.3)
+    case "gemini-3.6-flash", "gemini-3.8-flash": price = (1.5, 7.5, 0.15, 1.5)
     default: return nil
     }
     let total = Double(usage.input) * price.input + Double(usage.output) * price.output + Double(usage.cacheRead) * price.cacheRead

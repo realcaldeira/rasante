@@ -56,14 +56,22 @@ struct PaintedName: Hashable, Sendable {
   private static let sides: [String: Side] = [
     "baixo": .bottom, "embaixo": .bottom, "cima": .top, "topo": .top, "direita": .right, "direito": .right, "esquerda": .left, "esquerdo": .left,
   ]
-  private static let shapes: Set = ["circulo", "bola", "bolinha", "quadrado", "quadradinho"]
-  private static let fillers: Set = [
-    "o", "a", "no", "na", "em", "de", "do", "da", "que", "ta", "esta", "fica", "aquele", "aquela", "naquele", "naquela", "ali", "la", "botao", "botaozinho", "lado", "canto", "parte",
+  private static let englishColors: [String: Tones] = [
+    "blue": .blue, "red": .red, "green": .green, "yellow": .yellow, "orange": .orange, "purple": .purple, "pink": .pink, "black": .black, "white": .white, "gray": .gray, "grey": .gray,
   ]
+  private static let englishSides: [String: Side] = ["bottom": .bottom, "below": .bottom, "top": .top, "above": .top, "right": .right, "left": .left]
+  private static let shapes = Worded(["circulo", "bola", "bolinha", "quadrado", "quadradinho"], english: ["circle", "ball", "dot", "square"])
+  private static let fillers = Worded([
+    "o", "a", "no", "na", "em", "de", "do", "da", "que", "ta", "esta", "fica", "aquele", "aquela", "naquele", "naquela", "ali", "la", "botao", "botaozinho", "lado", "canto", "parte",
+  ], english: [
+    "the", "a", "an", "on", "in", "at", "of", "that", "is", "this", "one", "over", "there", "here", "button", "little", "side", "corner", "part", "to", "s",
+    "small", "big",
+  ])
 
   init?(_ name: String) {
-    let said = words(name), colors = said.compactMap { Self.colors[$0] }, sides = Set(said.compactMap { Self.sides[$0] })
-    guard colors.count == 1, sides.count < 2, said.allSatisfy({ Self.colors[$0] != nil || Self.sides[$0] != nil || Self.shapes.contains($0) || Self.fillers.contains($0) }) else { return nil }
+    let named = byLanguage(Self.colors, Self.englishColors), placed = byLanguage(Self.sides, Self.englishSides)
+    let said = words(name), colors = said.compactMap { named[$0] }, sides = Set(said.compactMap { placed[$0] })
+    guard colors.count == 1, sides.count < 2, said.allSatisfy({ named[$0] != nil || placed[$0] != nil || Self.shapes.contains($0) || Self.fillers.contains($0) }) else { return nil }
     let isShape = !Self.shapes.isDisjoint(with: said), shape = ShapeName(name)
     if isShape, shape == nil { return nil }
     (tones, side, self.shape) = (colors[0], sides.first, isShape ? shape : nil)
@@ -96,7 +104,7 @@ struct PaintedName: Hashable, Sendable {
 }
 
 extension Heard {
-  private static let otherKinds: Set = ["link", "links", "aba", "abas", "opcao", "opcoes", "menu", "menus"]
+  private static let otherKinds = Worded(["link", "links", "aba", "abas", "opcao", "opcoes", "menu", "menus"], english: ["link", "links", "tab", "tabs", "option", "options", "menu", "menus"])
 
   var mentionsAnotherKind: Bool { readings.contains { !Self.otherKinds.isDisjoint(with: words($0.text)) } }
 }

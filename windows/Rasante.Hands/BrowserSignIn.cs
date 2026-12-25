@@ -5,28 +5,16 @@ using Rasante.Core;
 namespace Rasante.Hands;
 
 /// <summary>
-/// O acesso ao modelo. O login é feito no navegador com `ant auth login`, e quem guarda e renova o acesso é o próprio `ant`;
+/// O login do Claude. Ele é feito no navegador com `ant auth login`, e quem guarda e renova o acesso é o próprio `ant`;
 /// aqui o token só passa pela memória, e nunca vai para registro, arquivo ou mensagem de erro.
 /// </summary>
-public sealed class SignIn(Route? route = null) : IDisposable
+public sealed class BrowserSignIn : IDisposable
 {
     private const string Program = "ant.exe";
     private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(60), Limit = TimeSpan.FromSeconds(15);
 
     private readonly SemaphoreSlim turn = new(1, 1);
-    private readonly Task<string> owner = Task.Run(() => Account.Name);
     private (string Token, long ReadAt)? cached;
-
-    /// <summary>A chave salva no Windows, se houver; senão, o login do navegador. null sem nenhum dos dois.</summary>
-    public async Task<Credential?> Credential()
-    {
-        if (KeyVault.Read() is { } key) return new Credential.ApiKey(key);
-        // Procura o programa em várias pastas e o abre: não pode ser na thread da tela.
-        return await Task.Run(Token).ConfigureAwait(false) is { } token ? new Credential.Token(token) : null;
-    }
-
-    /// <summary>O modelo com este acesso. Um acesso recusado não fica guardado: depois de um login novo, vale o novo na hora.</summary>
-    public ClaudeBrain Brain => new(Credential, onRejected: Forget, owner: () => owner.IsCompletedSuccessfully ? owner.Result : "", route: route);
 
     public async Task Forget()
     {
@@ -54,7 +42,7 @@ public sealed class SignIn(Route? route = null) : IDisposable
         }
     }
 
-    private async Task<string?> Token()
+    public async Task<string?> Token()
     {
         await turn.WaitAsync().ConfigureAwait(false);
         try

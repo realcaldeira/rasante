@@ -39,7 +39,7 @@ internal static class AppLauncher
             await Task.Delay(15, cancel).ConfigureAwait(false);
         }
         _ = launch.ContinueWith(late => _ = late.Exception, TaskScheduler.Default);
-        throw new HandsException($"O app {app.Name} não abriu a tempo.");
+        throw new HandsException(Tr($"O app {app.Name} não abriu a tempo.", $"{app.Name} didn't open in time."));
     }
 
     /// <summary>
@@ -64,7 +64,7 @@ internal static class AppLauncher
         try { Process.Start(new ProcessStartInfo(@"shell:AppsFolder\" + app.Id) { UseShellExecute = true })?.Dispose(); }
         catch (Win32Exception error)
         {
-            throw new HandsException(error.NativeErrorCode == UserSaidNo ? $"O app {app.Name} pediu permissão ao Windows, e ela não foi dada." : $"O Windows não abriu o app {app.Name}.");
+            throw new HandsException(error.NativeErrorCode == UserSaidNo ? Tr($"O app {app.Name} pediu permissão ao Windows, e ela não foi dada.", $"{app.Name} asked Windows for permission, and it wasn't given.") : Tr($"O Windows não abriu o app {app.Name}.", $"Windows didn't open {app.Name}."));
         }
     }
 

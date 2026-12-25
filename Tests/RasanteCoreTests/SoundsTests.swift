@@ -51,7 +51,7 @@ struct SoundsTests {
   @Test func theHintAndItsRuleGoTogether() throws {
     func sent(_ said: String) throws -> String {
       let request = BrainRequest(utterance: said, snapshot: screen(labels), history: [])
-      return String(decoding: try #require(try ClaudeBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody), as: UTF8.self)
+      return String(decoding: try #require(try ModelBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody), as: UTF8.self)
     }
     #expect(try sent("Clica em sete Gis.").components(separatedBy: "sounds_like").count == 5)
     #expect(try !sent("Clica em Salvar").contains("sounds_like"))

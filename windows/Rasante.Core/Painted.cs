@@ -45,19 +45,28 @@ internal sealed record PaintedName(Tones Tones, PaintedSide? Side, ShapeName? Sh
         ["baixo"] = PaintedSide.Bottom, ["embaixo"] = PaintedSide.Bottom, ["cima"] = PaintedSide.Top, ["topo"] = PaintedSide.Top,
         ["direita"] = PaintedSide.Right, ["direito"] = PaintedSide.Right, ["esquerda"] = PaintedSide.Left, ["esquerdo"] = PaintedSide.Left,
     };
-    private static readonly HashSet<string> Shapes = ["circulo", "bola", "bolinha", "quadrado", "quadradinho"];
-    private static readonly HashSet<string> Fillers =
-    [
-        "o", "a", "no", "na", "em", "de", "do", "da", "que", "ta", "esta", "fica", "aquele", "aquela", "naquele", "naquela", "ali", "la", "botao", "botaozinho", "lado", "canto", "parte",
-    ];
+    private static readonly Dictionary<string, Tones> EnglishColors = new()
+    {
+        ["blue"] = Tones.Blue, ["red"] = Tones.Red, ["green"] = Tones.Green, ["yellow"] = Tones.Yellow, ["orange"] = Tones.Orange, ["purple"] = Tones.Purple, ["pink"] = Tones.Pink,
+        ["black"] = Tones.Black, ["white"] = Tones.White, ["gray"] = Tones.Gray, ["grey"] = Tones.Gray,
+    };
+    private static readonly Dictionary<string, PaintedSide> EnglishSides = new()
+    {
+        ["bottom"] = PaintedSide.Bottom, ["below"] = PaintedSide.Bottom, ["top"] = PaintedSide.Top, ["above"] = PaintedSide.Top, ["right"] = PaintedSide.Right, ["left"] = PaintedSide.Left,
+    };
+    private static readonly Worded Shapes = new(["circulo", "bola", "bolinha", "quadrado", "quadradinho"], ["circle", "ball", "dot", "square"]);
+    private static readonly Worded Fillers = new(
+        ["o", "a", "no", "na", "em", "de", "do", "da", "que", "ta", "esta", "fica", "aquele", "aquela", "naquele", "naquela", "ali", "la", "botao", "botaozinho", "lado", "canto", "parte"],
+        ["the", "a", "an", "on", "in", "at", "of", "that", "is", "this", "one", "over", "there", "here", "button", "little", "side", "corner", "part", "to", "s", "small", "big"]);
 
     public static PaintedName? Of(string name)
     {
+        var (named, placed) = (ByLanguage(Colors, EnglishColors), ByLanguage(Sides, EnglishSides));
         var said = Words(name);
-        Tones[] colors = [.. said.Where(Colors.ContainsKey).Select(word => Colors[word])];
-        PaintedSide?[] sides = [.. said.Where(Sides.ContainsKey).Select(word => (PaintedSide?)Sides[word]).Distinct()];
+        Tones[] colors = [.. said.Where(named.ContainsKey).Select(word => named[word])];
+        PaintedSide?[] sides = [.. said.Where(placed.ContainsKey).Select(word => (PaintedSide?)placed[word]).Distinct()];
         if (colors.Length != 1 || sides.Length > 1) return null;
-        if (!said.All(word => Colors.ContainsKey(word) || Sides.ContainsKey(word) || Shapes.Contains(word) || Fillers.Contains(word))) return null;
+        if (!said.All(word => named.ContainsKey(word) || placed.ContainsKey(word) || Shapes.Contains(word) || Fillers.Contains(word))) return null;
         var isShape = Shapes.Overlaps(said);
         var shape = isShape ? ShapeName.Of(name) : null;
         return isShape && shape is null ? null : new(colors[0], sides.FirstOrDefault(), shape);

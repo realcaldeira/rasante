@@ -14,20 +14,31 @@ internal sealed record ItemName(string[] Name, int Least, string Label = "")
         select (start, start + count);
 }
 
-internal static class Claimed
+internal static partial class Claimed
 {
-    private static readonly HashSet<string> Untouchable = ["text", "field"], Within = ["em", "na", "nas", "no", "nos"];
-    private static readonly HashSet<string> Connectors = ["agora", "ai", "depois", "e", "entao", "ja"];
-    private static readonly HashSet<string> HandedBack = ["calcule", "cole", "coloque", "copie", "crie", "digite", "escolha", "escreva", "faca", "insira", "marque", "mova", "preencha", "selecione"];
-    private static readonly HashSet<string> Clitics = ["la", "lo", "las", "los"], Lacks = ["falta", "faltam", "faltou", "faltaram"];
-    private static readonly HashSet<string> Denials = ["nao", "nada", "ninguem", "nenhum", "nenhuma", "sem"];
-    private static readonly HashSet<string> Findings = ["achei", "aparece", "aparecem", "apareceu", "apareceram", "consegui", "encontrei", "localizei", "pude", "vejo", "vi"];
+    private static readonly HashSet<string> Untouchable = ["text", "field"];
+    private static readonly Worded Within = new(["em", "na", "nas", "no", "nos"], ["in", "on", "inside", "under"]);
+    private static readonly Worded Connectors = new(["agora", "ai", "depois", "e", "entao", "ja"], ["now", "then", "and", "next", "so", "also"]);
+    private static readonly Worded HandedBack = new(
+        ["calcule", "cole", "coloque", "copie", "crie", "digite", "escolha", "escreva", "faca", "insira", "marque", "mova", "preencha", "selecione"],
+        ["calculate", "choose", "create", "fill", "insert", "paste", "pick", "please", "put", "select", "write"]);
+    private static readonly HashSet<string> Clitics = ["la", "lo", "las", "los"];
+    private static readonly Worded Lacks = new(["falta", "faltam", "faltou", "faltaram"], ["missing", "left", "remaining", "pending"]);
+    private static readonly Worded Denials = new(["nao", "nada", "ninguem", "nenhum", "nenhuma", "sem"], ["not", "nothing", "nobody", "no", "none", "without", "t", "isn", "aren"]);
+    private static readonly Worded Findings = new(
+        ["achei", "aparece", "aparecem", "apareceu", "apareceram", "consegui", "encontrei", "localizei", "pude", "vejo", "vi"],
+        ["able", "access", "find", "found", "get", "locate", "open", "possible", "reach", "read", "see", "spot", "visible"]);
     private static readonly HashSet<string> Existing = ["ha", "tem", "existe"], Wanted = ["botao", "campo", "como", "lugar", "opcao"];
-    private static readonly HashSet<string> NobodyElse = ["mais", "mudanca", "nada", "nenhum", "nenhuma", "ninguem", "outra", "outras", "outro", "outros"];
-    private static readonly HashSet<string> Links = ["e", "and"], Joiners = ["o", "a", "os", "as", "do", "da", "dos", "das", "no", "na", "r", "reais"];
-    private static readonly HashSet<string> Fillers = [.. Joiners, "ainda", "apenas", "so", "tambem"];
-    private static readonly HashSet<string> Unsaid = [.. Joiners, .. Links, "que", "quanto", "valor", "valores", "saldo", "saldos", "divida", "dividas", "preco", "precos"];
-    private static readonly HashSet<string> Sums = ["somei", "soma", "comparei", "calculei", "total"];
+    private static readonly Worded NobodyElse = new(["mais", "mudanca", "nada", "nenhum", "nenhuma", "ninguem", "outra", "outras", "outro", "outros"], ["another", "else", "more", "other", "others"]);
+    private static readonly Worded Links = new(["e", "and"], ["and"]);
+    private static readonly Worded Joiners = new(
+        ["o", "a", "os", "as", "do", "da", "dos", "das", "no", "na", "r", "reais"],
+        ["the", "a", "an", "of", "in", "on", "dollars", "for", "with", "is", "are", "was", "were"]);
+    private static readonly Worded Fillers = Joiners.Union(new Worded(["ainda", "apenas", "so", "tambem"], ["still", "only", "just", "also", "to", "do"]));
+    private static readonly Worded Unsaid = Joiners.Union(Links, new Worded(
+        ["que", "quanto", "valor", "valores", "saldo", "saldos", "divida", "dividas", "preco", "precos"],
+        ["that", "what", "how", "much", "value", "values", "amount", "amounts", "balance", "balances", "debt", "debts", "price", "prices"]));
+    private static readonly Worded Sums = new(["somei", "soma", "comparei", "calculei", "total"], ["added", "sum", "compared", "calculated", "total", "summed"]);
     private static readonly HashSet<string> Readings = ["percorri", "rolei"], Changes = ["apertar", "arrastar", "clicar", "digitar", "preencher"];
     private static readonly HashSet<string> Deeds = ["abrir", "apertar", "arrastar", "clicar", "desenhar", "digitar", "limpar", "mostrar", "mostrei", "parar", "preencher", "rolar"];
     private static readonly HashSet<string> Marks = ["desenhar", "mostrar", "mostrei"], Writings = ["digitar", "preencher"];
@@ -43,7 +54,7 @@ internal static class Claimed
 
     public static IEnumerable<string[]> Sentences(this string text) => Quoted.Replace(text, "").Split('.', '!', '?', ';').Select(Words);
 
-    private static string[][] ListsOf(string summary) => [.. Thousands.Replace(Aside.Replace(summary, " "), "$1$2").Replace(",", " e ").Sentences()];
+    private static string[][] ListsOf(string summary) => [.. Thousands.Replace(Aside.Replace(summary, " "), "$1$2").Replace(",", ByLanguage(" e ", " and ")).Sentences()];
 
     public static string WithAsides(this string summary) => $"{summary}. {summary.Replace('(', ' ').Replace(')', ';')}";
 
@@ -51,20 +62,20 @@ internal static class Claimed
 
     public static string TellingItIsUnsaved(this string summary)
     {
-        const string notice = "Falta salvar.";
+        var notice = Tr("Falta salvar.", "It isn't saved yet.");
         var said = summary.Trim();
-        if (Words(said).Any(word => word is ['s', 'a', 'l', 'v', ..] or ['g', 'r', 'a', 'v', ..])) return summary;
+        if (Words(said).Any(word => IsEnglish ? word is ['s', 'a', 'v', ..] : word is ['s', 'a', 'l', 'v', ..] or ['g', 'r', 'a', 'v', ..])) return summary;
         return said switch { "" => notice, [.., '.' or '!' or '?' or '…'] => $"{said} {notice}", _ => $"{said}. {notice}" };
     }
 
-    public static bool PromisesMore(this string summary) => summary.Sentences().Any(said =>
+    public static bool PromisesMore(this string summary) => IsEnglish ? PromisesMoreInEnglish(summary) : summary.Sentences().Any(said =>
         Enumerable.Range(0, Math.Max(0, said.Length - 1)).Any(place => said[place] == "vou" && IsInfinitive(said[place + 1])
             && (place == 0 || Connectors.Contains(said[place - 1])) && !said[..place].Contains("que")));
 
-    public static bool HandsItBack(this string summary) => summary.Replace(",", " e ").Sentences().Any(said =>
-        Enumerable.Range(0, said.Length).Any(place => HandedBack.Contains(said[place]) && (place == 0 || Connectors.Contains(said[place - 1])) && !said[..place].Contains("que")));
+    public static bool HandsItBack(this string summary) => summary.Replace(",", ByLanguage(" e ", " and ")).Sentences().Any(said =>
+        Enumerable.Range(0, said.Length).Any(place => HandedBack.Contains(said[place]) && (place == 0 || Connectors.Contains(said[place - 1])) && !said[..place].Contains(ByLanguage("que", "that"))));
 
-    private static bool AdmitsNotSeeing(string summary) => summary.Replace(',', ';').Sentences().Any(said => Enumerable.Range(0, said.Length).Any(place => said[place] == "nao" && !said[..place].Contains("que") && said[(place + 1)..] switch
+    private static bool AdmitsNotSeeing(string summary) => IsEnglish ? AdmitsNotSeeingInEnglish(summary) : summary.Replace(',', ';').Sentences().Any(said => Enumerable.Range(0, said.Length).Any(place => said[place] == "nao" && !said[..place].Contains("que") && said[(place + 1)..] switch
     {
         ["deu", "para" or "pra", ..] or ["foi", "possivel", ..] => true,
         [var verb, var thing, ..] when Existing.Contains(verb) && Wanted.Contains(thing) => true,
@@ -75,7 +86,7 @@ internal static class Claimed
     public static bool AdmitsALack(this string summary, Restrictions restrictions, IEnumerable<Snapshot>? screens = null)
     {
         if (AdmitsNotSeeing(summary)) return true;
-        if (summary.Sentences().Any(said => Enumerable.Range(0, said.Length).Any(place => Lacks.Contains(said[place]) && !Denials.Overlaps(said[..place].TakeLast(2))
+        if (summary.Sentences().Any(said => IsEnglish ? LeavesAnOrder(said, restrictions) : Enumerable.Range(0, said.Length).Any(place => Lacks.Contains(said[place]) && !Denials.Overlaps(said[..place].TakeLast(2))
             && said.Skip(place + 1).SkipWhile(word => word is "so" or "apenas").ToArray() is [var first, .. var rest]
             && (rest is [var next, ..] && Clitics.Contains(next) ? first + "r" : first) is var verb && IsInfinitive(verb)
             && restrictions.Forbids(new Step.Click(verb)) is null && !OpenEnd.IsEnding(verb)))) return true;
@@ -83,11 +94,12 @@ internal static class Claimed
         return (screens ?? []).SelectMany(screen => NamesIn(screen, summary)).SelectMany(names => names).Any(name => IsLacking(name, lists));
     }
 
-    private static bool IsLacking(ItemName name, string[][] lists) => !IsInfinitive(name.Name[0]) && lists.Any(said => name.PlacesIn(said).Any(place =>
+    private static bool IsLacking(ItemName name, string[][] lists) => !(IsEnglish ? Reach.IsAnOrder(name.Name[0]) : IsInfinitive(name.Name[0])) && lists.Any(said => name.PlacesIn(said).Any(place =>
     {
         string[] before = [.. said[..place.Start].Reverse().SkipWhile(Fillers.Contains)], after = said[place.End..];
+        if (IsEnglish && SaysItIsMissing(after)) return true;
         var isMissing = before is [var verb, .. var rest] && Lacks.Contains(verb) && !Denials.Overlaps(rest.Take(2));
-        return isMissing && (after is [] || Links.Contains(after[0])) || after is ["ainda", "nao"];
+        return isMissing && (after is [] || Links.Contains(after[0])) || (IsEnglish ? after is ["not", "yet"] : after is ["ainda", "nao"]);
     }));
 
     private static IEnumerable<ItemName[]> NamesIn(Snapshot screen, string summary)

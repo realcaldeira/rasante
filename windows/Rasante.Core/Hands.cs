@@ -34,9 +34,9 @@ public sealed class UnexpectedValueException(string found) : Exception
     public string Found { get; } = found;
 }
 
-public sealed class ElementGoneException() : Exception("O elemento saiu da tela.");
+public sealed class ElementGoneException() : Exception(Tr("O elemento saiu da tela.", "That item left the screen."));
 
-internal sealed class PausedTooLongException() : Exception("A pausa ficou longa demais, e eu parei o pedido.");
+internal sealed class PausedTooLongException() : Exception(Tr("A pausa ficou longa demais, e eu parei o pedido.", "The pause was too long, so I stopped the request."));
 
 public interface IHands
 {
@@ -66,6 +66,6 @@ public interface IHands
     Task<IReadOnlyList<Sketch>> Drawings() => Task.FromResult<IReadOnlyList<Sketch>>([]);
     /// <summary>O nome do botão que está neste ponto. Vazio se não der para saber.</summary>
     Task<string> NameAt(Place place) => Task.FromResult("");
-    Task PlaceWindow(WindowPlacement placement, CancellationToken cancel = default) => throw new HandsException("Não consegui mudar a janela de lugar.");
+    Task PlaceWindow(WindowPlacement placement, CancellationToken cancel = default) => throw new HandsException(Tr("Não consegui mudar a janela de lugar.", "I couldn't move the window."));
     Task<int?> Chase(Chase chase, Func<ChaseSignal> signal, Func<string, bool> mayClick, CancellationToken cancel = default) => Task.FromResult<int?>(null);
 }

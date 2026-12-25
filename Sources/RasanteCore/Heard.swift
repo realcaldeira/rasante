@@ -16,14 +16,15 @@ public struct Reading: Equatable, Sendable {
   }
 
   var length: Int { words(text).count }
-  var hasNo: Bool { words(text).contains("nao") }
+  var hasNo: Bool { Language.isEnglish ? hasEnglishNo : words(text).contains("nao") }
 
   /// "Campo nome" às vezes vira "campo não me", e esse "não" que ninguém disse seguraria o pedido inteiro.
   fileprivate var withFieldName: Reading {
-    Reading(text.replacing(/(?i)(campo) n[ãa]o me\b/) { "\($0.output.1) nome" }, confidence: confidence)
+    Language.isEnglish ? self : Reading(text.replacing(/(?i)(campo) n[ãa]o me\b/) { "\($0.output.1) nome" }, confidence: confidence)
   }
 
   fileprivate func withoutEcho(unlike other: Reading) -> Reading {
+    if Language.isEnglish { return self }
     var spoken = text.split(whereSeparator: \.isWhitespace).map(String.init)
     let said = spoken.map(plainWord), others = other.text.split(whereSeparator: \.isWhitespace).map { plainWord(String($0)) }
     let written = zip(others, others.dropFirst()).filter { ReflexParser.placingVerbs.contains($0.0) }.map(\.1)
@@ -38,12 +39,13 @@ public struct Reading: Equatable, Sendable {
 
   /// "Quantos clientes" onde o ouvido entendeu "quando os clientes". nil se a frase não começa assim.
   var asCount: String? {
-    text.firstMatch(of: /^(?i)(quant|quand)o ([oa]s)\b/).map { "\($0.output.1.prefix(4))t\($0.output.2)" + text[$0.range.upperBound...] }
+    Language.isEnglish ? nil : text.firstMatch(of: /^(?i)(quant|quand)o ([oa]s)\b/).map { "\($0.output.1.prefix(4))t\($0.output.2)" + text[$0.range.upperBound...] }
   }
 
   /// "Desenha uma seta" chega como "dizem é uma seta" ou "dizer uma seta". Só com algo que se desenha logo depois.
   /// E "preenche o nome com Ana", como "preenchi o nome com Ana".
   var withOrder: Reading {
+    if Language.isEnglish { return self }
     if let match = text.firstMatch(of: /^(?i)preenchi( [oa] .+? com )/) {
       return Reading("Preenche\(match.output.1)" + text[match.range.upperBound...], confidence: confidence)
     }
@@ -57,12 +59,12 @@ public struct Reading: Equatable, Sendable {
     let spoken = text.split(whereSeparator: \.isWhitespace)
     let first = spoken.first.map { letters(String($0)) } ?? []
     let place = Self.greetings.contains(String(first)) ? 1 : 0
-    guard spoken.count > place, editDistance(letters(String(spoken[place])), Self.name) < 2 else { return nil }
+    guard spoken.count > place, editDistance(letters(String(spoken[place])), Self.name) < byLanguage(2, 3) else { return nil }
     return Reading(spoken[(place + 1)...].joined(separator: " "), confidence: confidence)
   }
 
   private static let name = Array("rasante")
-  private static let greetings: Set = ["o", "oi", "ei", "ola", "ok", "hei"]
+  private static let greetings = Worded(["o", "oi", "ei", "ola", "ok", "hei"], english: ["hey", "hi", "hello", "ok", "okay", "oh", "yo"])
 }
 
 /// A mesma fala nos dois reconhecedores do Mac. O de frases entende melhor um pedido longo; o de ditado acerta mais os
@@ -149,9 +151,9 @@ extension Heard {
       let spoken = reading.text.split(whereSeparator: \.isWhitespace)
       let plain = spoken.map { words(String($0)).joined() }
       guard let verb = plain.first, Self.valueVerbs.contains(verb),
-            let no = plain.indices.dropFirst().first(where: { plain[$0] == "nao" && $0 + 2 < plain.count && Self.repeatsVerb(of: plain, at: $0 + 1) })
+            let no = plain.indices.dropFirst().first(where: { plain[$0] == byLanguage("nao", "no") && $0 + 2 < plain.count && Self.repeatsVerb(of: plain, at: $0 + 1) })
       else { return nil }
-      return (spoken[..<no].joined(separator: " "), "não, \(spoken[0].lowercased()) " + spoken[(no + 2)...].joined(separator: " "))
+      return (spoken[..<no].joined(separator: " "), byLanguage("não, ", "no, ") + "\(spoken[0].lowercased()) " + spoken[(no + 2)...].joined(separator: " "))
     }.first
   }
 
@@ -163,7 +165,7 @@ extension Heard {
       || plain[0] == "bota" && ["vota", "volta"].contains(plain[place]) && isNumber(plain[1]) && isNumber(plain[place + 1])
   }
 
-  private static let valueVerbs: Set = ["bota", "poe", "coloca", "coloque", "escreve", "escreva", "muda", "troca", "deixa", "preenche", "marca", "escolhe"]
+  private static let valueVerbs = Worded(["bota", "poe", "coloca", "coloque", "escreve", "escreva", "muda", "troca", "deixa", "preenche", "marca", "escolhe"], english: ["put", "write", "enter", "set", "change", "choose", "select", "pick", "fill", "mark", "leave"])
 }
 
 extension ReflexParser {

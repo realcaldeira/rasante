@@ -54,8 +54,12 @@ public sealed partial class Snapshot
     private const double FarthestSound = 0.45;
     private const int MostSounds = 4;
     private const int LongestSpokenName = 5;
-    private static readonly HashSet<string> Openers = ["clica", "clique", "clicar", "abre", "abra", "abrir", "aperta", "aperte", "seleciona", "escolhe", "marca", "entra", "vai"];
-    private static readonly HashSet<string> Links = ["em", "no", "na", "nos", "nas", "o", "a", "os", "as", "ai", "de", "do", "da", "aqui", "ou", "com", "para", "pra"];
+    private static readonly Worded Openers = new(
+        ["clica", "clique", "clicar", "abre", "abra", "abrir", "aperta", "aperte", "seleciona", "escolhe", "marca", "entra", "vai"],
+        ["click", "open", "press", "tap", "hit", "select", "choose", "pick", "go", "launch"]);
+    private static readonly Worded Links = new(
+        ["em", "no", "na", "nos", "nas", "o", "a", "os", "as", "ai", "de", "do", "da", "aqui", "ou", "com", "para", "pra"],
+        ["on", "in", "at", "the", "a", "an", "to", "into", "here", "there", "or", "with", "for", "up"]);
     private static readonly HashSet<string> Pressable = ["button", "link", "item", "menu", "radio", "toggle", "checkbox", "tab"];
 
     internal IReadOnlyList<ScreenElement> SoundingLike(IReadOnlyList<string> spoken)

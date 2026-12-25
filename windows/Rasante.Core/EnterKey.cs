@@ -12,6 +12,7 @@ internal sealed class EnterKey
 
     internal static EnterKey? In(string text)
     {
+        if (IsEnglish) return null;
         string[] spoken = SplitAtSpaces(text), plain = [.. spoken.Select(ReflexParser.PlainWord)];
         var start = plain.Length - 1;
         while (start >= 0 && EndFrom(start, plain, spoken) is null) start--;

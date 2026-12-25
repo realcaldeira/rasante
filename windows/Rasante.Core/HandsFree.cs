@@ -136,7 +136,7 @@ public static class HandsFree
     public static bool? SpokenAnswer(Heard heard, string question = "")
     {
         if (heard.WholeReadings.Any(reading => Refusals.Contains(string.Join(' ', Words(reading.Text))))) return false;
-        var isYes = heard.Readings.Select(reading => Words(reading.Text)).All(said => said is ["claro", "que", "sim"] || Agrees(said, question));
+        var isYes = heard.Readings.Select(reading => Words(reading.Text)).All(said => !IsEnglish && said is ["claro", "que", "sim"] || Agrees(said, question));
         // Uma batida na mesa ou um "assim" às vezes viram "sim": ele só vale com certeza e sem outra leitura.
         return isYes && heard.Readings.Any(reading => reading.Confidence >= 0.7) ? true : null;
     }
@@ -144,8 +144,8 @@ public static class HandsFree
     private static bool Agrees(string[] said, string question)
     {
         var asked = question.Split('?')[0];
-        string[] opening = [.. said.TakeWhile(YesWords.Contains)], closing = Words(asked).Contains("sim") ? [] : [.. said.Reverse().TakeWhile(YesWords.Contains)];
-        if (!opening.Contains("sim") && !closing.Contains("sim")) return false;
+        string[] opening = [.. said.TakeWhile(YesWords.Contains)], closing = Assents.Overlaps(Words(asked)) ? [] : [.. said.Reverse().TakeWhile(YesWords.Contains)];
+        if (!Assents.Overlaps(opening) && !Assents.Overlaps(closing)) return false;
         if (said.Skip(opening.Length).SkipLast(closing.Length).ToArray() is not [var verb, .. var rest] repeated) return true;
         return !ChangesOfMind.Overlaps(repeated) && ActStarts.Matches(asked).Any(start =>
             Words(asked[(start.Index + start.Length)..]).SkipWhile(YesWords.Contains).ToArray() is [var first, .. var others] && IsOrder(verb, first) && others.Take(rest.Length).SequenceEqual(rest));
@@ -153,7 +153,7 @@ public static class HandsFree
 
     private static bool IsOrder(string word, string verb)
     {
-        if (word == verb || !verb.EndsWith('r')) return word == verb;
+        if (IsEnglish || word == verb || !verb.EndsWith('r')) return word == verb;
         var root = verb[..^2];
         return word == root + "a" || word == root + "e" || word == root + "ue" || word == root + "i" && root is [.., 'a' or 'e' or 'o' or 'u'];
     }
@@ -166,25 +166,38 @@ public static class HandsFree
         return said.Length is >= 1 and <= 3 && said.All(StopSounds.Contains);
     });
 
-    private static readonly HashSet<string> StopSounds =
+    private static readonly Worded StopSounds = new(
     [
         "par", "para", "paraes", "parai", "paras", "parasi", "pare", "parece", "parei", "parem", "paris", "paro", "parou", "pra",
         "chegam", "pada", "pana", "param", "parane", "parange", "parapare", "parari", "parase", "pareze", "pari",
         "пада", "пара", "параді", "паражь", "параи", "парась", "паре", "пари", "париж", "пару",
-    ];
-    private static readonly HashSet<string> BeforeAStop = ["a", "ah", "ai", "ei", "e", "o", "oh"], AfterAStop = ["ai", "ir", "ja"];
-    private static readonly Regex ActStarts = new("“|Posso |dizer |^(?=Executar)", RegexOptions.CultureInvariant);
-    private static readonly HashSet<string> YesWords = ["sim", "pode", "fazer", "confirmo", "claro"];
-    private static readonly HashSet<string> ChangesOfMind =
+    ],
+    [
+        "stop", "stops", "stopped", "stopping", "stopp",
+    ]);
+    private static readonly Worded BeforeAStop = new(["a", "ah", "ai", "ei", "e", "o", "oh"], ["oh", "hey", "ah", "no", "just", "please", "and", "ok", "okay"]);
+    private static readonly Worded AfterAStop = new(["ai", "ir", "ja"], ["now", "it", "that", "please", "there"]);
+    private static readonly Regex ActStarts = new("“|Posso |dizer |^(?=Executar)|May I |mean |^(?=Run)", RegexOptions.CultureInvariant);
+    private static readonly Worded Assents = new(["sim"], ["yes", "yeah", "yep"]);
+    private static readonly Worded YesWords = new(["sim", "pode", "fazer", "confirmo", "claro"], ["yes", "yeah", "yep", "sure", "please", "go", "ahead", "do", "it", "okay", "ok", "confirm"]);
+    private static readonly Worded ChangesOfMind = new(
     [
         "aguarda", "aguarde", "ainda", "amanha", "calma", "cancela", "cancelar", "cancele", "chega", "deixa", "deixe", "depois", "desiste", "espera", "esperar", "espere", "esquece", "logo", "mas", "nao", "nem", "nunca",
         "para", "parar", "pare", "pera", "perai", "porem", "tarde", "volta",
-    ];
-    private static readonly HashSet<string> Refusals =
+    ],
+    [
+        "wait", "hold", "hang", "later", "tomorrow", "cancel", "stop", "never", "not", "no", "don", "t", "dont", "but", "forget", "back", "leave", "actually", "instead", "yet", "nevermind",
+        "except", "unless",
+    ]);
+    private static readonly Worded Refusals = new(
     [
         "nao", "nao faz", "nao faca", "nao pode", "nao pode fazer", "nao confirma", "nao confirmo", "nao quero", "agora nao",
         "cancela", "cancelar", "para", "pare",
-    ];
+    ],
+    [
+        "no", "nope", "nah", "no thanks", "no thank you", "no don t", "don t", "don t do it", "don t do that", "do not", "do not do it", "no way", "not now", "not yet", "no not now",
+        "cancel", "stop", "never mind", "nevermind",
+    ]);
 }
 
 public enum Moment { Idle, Working, Asking }
@@ -255,8 +268,8 @@ public sealed partial class ReflexParser
         if (labels is null or [] || !steps[0].NeedsScreen) return false;
         return !steps.Any(step => step switch
         {
-            Step.Click(var name) => labels.Any(label => Holds(Words(label), Words(name)) || IsNamed(label, WithoutTail(name))),
-            Step.Choose(var name) => labels.Any(label => IsNamed(label, name) || IsNamed(label, WithoutTail(name))),
+            Step.Click(var name) => labels.Any(label => Holds(Words(label), Words(name)) || Labels(name).Any(said => IsNamed(label, said))),
+            Step.Choose(var name) => labels.Any(label => Labels(name).Any(said => IsNamed(label, said))),
             Step.FillField(var name, _, _) => labels.Any(label => IsNamed(label, name)),
             _ => true,
         });
@@ -270,7 +283,7 @@ public sealed partial class ReflexParser
     {
         if (step is Step.FillField(var field, _, _)) return labels.Count(label => IsNamed(label, field)) == 1;
         if (step.AsClick is not Step.Click(var said)) return false;
-        return new[] { said, WithoutTail(said) }.Select(Words).Any(wanted =>
+        return Labels(said).Select(Words).Any(wanted =>
             labels.Select(Words).Where(label => label.Take(wanted.Length).SequenceEqual(wanted)).ToArray() is [var only] && only.Length == wanted.Length);
     }
 

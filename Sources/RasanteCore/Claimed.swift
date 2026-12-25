@@ -100,35 +100,41 @@ extension [String] {
 }
 
 extension String {
-  private static let connectors: Set = ["agora", "ai", "depois", "e", "entao", "ja"]
+  static let connectors = Worded(["agora", "ai", "depois", "e", "entao", "ja"], english: ["now", "then", "and", "next", "so", "also"])
   private static let infinitives: Set<Substring> = ["ar", "er", "ir", "or"], clitics: Set = ["la", "lo", "las", "los"]
-  private static let handedBack: Set = ["calcule", "cole", "coloque", "copie", "crie", "digite", "escolha", "escreva", "faca", "insira", "marque", "mova", "preencha", "selecione"]
-  private static let lacks: Set = ["falta", "faltam", "faltou", "faltaram"], denials: Set = ["nao", "nada", "ninguem", "nenhum", "nenhuma", "sem"]
-  private static let findings: Set = ["achei", "aparece", "aparecem", "apareceu", "apareceram", "consegui", "encontrei", "localizei", "pude", "vejo", "vi"]
+  private static let handedBack = Worded(["calcule", "cole", "coloque", "copie", "crie", "digite", "escolha", "escreva", "faca", "insira", "marque", "mova", "preencha", "selecione"], english: ["calculate", "choose", "create", "fill", "insert", "paste", "pick", "please", "put", "select", "write"])
+  private static let lacks = Worded(["falta", "faltam", "faltou", "faltaram"], english: ["missing", "left", "remaining", "pending"]), denials = Worded(["nao", "nada", "ninguem", "nenhum", "nenhuma", "sem"], english: ["not", "nothing", "nobody", "no", "none", "without", "t", "isn", "aren"])
+  static let findings = Worded(["achei", "aparece", "aparecem", "apareceu", "apareceram", "consegui", "encontrei", "localizei", "pude", "vejo", "vi"], english: [
+    "able", "access", "find", "found", "get", "locate", "open", "possible", "reach", "read", "see", "spot", "visible",
+  ])
   private static let absences = [["deu", "para"], ["deu", "pra"], ["foi", "possivel"]] + ["ha", "tem", "existe"].flatMap { verb in ["botao", "campo", "como", "lugar", "opcao"].map { [verb, $0] } }
-  private static let nobodyElse: Set = ["mais", "mudanca", "nada", "nenhum", "nenhuma", "ninguem", "outra", "outras", "outro", "outros"]
-  private static let links: Set = ["e", "and"], unsaid: Set = joiners.union(links).union(["que", "quanto", "valor", "valores", "saldo", "saldos", "divida", "dividas", "preco", "precos"]), joiners: Set = ["o", "a", "os", "as", "do", "da", "dos", "das", "no", "na", "r", "reais"]
-  private static let fillers: Set = joiners.union(["ainda", "apenas", "so", "tambem"]), sums: Set = ["somei", "soma", "comparei", "calculei", "total"]
+  static let nobodyElse = Worded(["mais", "mudanca", "nada", "nenhum", "nenhuma", "ninguem", "outra", "outras", "outro", "outros"], english: ["another", "else", "more", "other", "others"])
+  private static let links = Worded(["e", "and"], english: ["and"]), unsaid = joiners.union(links).union(Worded(["que", "quanto", "valor", "valores", "saldo", "saldos", "divida", "dividas", "preco", "precos"], english: [
+    "that", "what", "how", "much", "value", "values", "amount", "amounts", "balance", "balances", "debt", "debts", "price", "prices",
+  ]))
+  private static let joiners = Worded(["o", "a", "os", "as", "do", "da", "dos", "das", "no", "na", "r", "reais"], english: ["the", "a", "an", "of", "in", "on", "dollars", "for", "with", "is", "are", "was", "were"])
+  private static let fillers = joiners.union(Worded(["ainda", "apenas", "so", "tambem"], english: ["still", "only", "just", "also", "to", "do"])), sums = Worded(["somei", "soma", "comparei", "calculei", "total"], english: ["added", "sum", "compared", "calculated", "total", "summed"])
 
   var sentences: [[String]] {
     replacing(/[“"][^”"]*[”"]/, with: "").split { ".!?;".contains($0) }.map { words(String($0)) }
   }
 
   private var lists: [[String]] {
-    replacing(/\([^)]*\)/, with: " ").replacing(/(\d)\.(\d)/) { "\($0.1)\($0.2)" }.replacing(",", with: " e ").sentences
+    replacing(/\([^)]*\)/, with: " ").replacing(/(\d)\.(\d)/) { "\($0.1)\($0.2)" }.replacing(",", with: byLanguage(" e ", " and ")).sentences
   }
 
   var withAsides: String { "\(self). \(replacing("(", with: " ").replacing(")", with: ";"))" }
 
   var tellingItIsUnsaved: String {
-    let said = trimmingCharacters(in: .whitespacesAndNewlines), notice = "Falta salvar."
-    guard !words(said).contains(where: { $0.hasPrefix("salv") || $0.hasPrefix("grav") }) else { return self }
+    let said = trimmingCharacters(in: .whitespacesAndNewlines), notice = tr("Falta salvar.", "It isn't saved yet.")
+    guard !words(said).contains(where: { word in byLanguage(["salv", "grav"], ["sav"]).contains(where: word.hasPrefix) }) else { return self }
     guard let last = said.last else { return notice }
     return said + (".!?…".contains(last) ? " " : ". ") + notice
   }
 
   var promisesMore: Bool {
-    sentences.contains { said in
+    if Language.isEnglish { return promisesMoreInEnglish }
+    return sentences.contains { said in
       said.indices.dropLast().contains { place in
         said[place] == "vou" && Self.infinitives.contains(said[place + 1].suffix(2)) && (place == 0 || Self.connectors.contains(said[place - 1])) && !said[..<place].contains("que")
       }
@@ -136,15 +142,16 @@ extension String {
   }
 
   var handsItBack: Bool {
-    replacing(",", with: " e ").sentences.contains { said in
+    replacing(",", with: byLanguage(" e ", " and ")).sentences.contains { said in
       said.indices.contains { place in
-        Self.handedBack.contains(said[place]) && (place == 0 || Self.connectors.contains(said[place - 1])) && !said[..<place].contains("que")
+        Self.handedBack.contains(said[place]) && (place == 0 || Self.connectors.contains(said[place - 1])) && !said[..<place].contains(byLanguage("que", "that"))
       }
     }
   }
 
   private var admitsNotSeeing: Bool {
-    replacing(",", with: ";").sentences.contains { said in
+    if Language.isEnglish { return admitsNotSeeingInEnglish }
+    return replacing(",", with: ";").sentences.contains { said in
       said.indices.contains { place in
         guard said[place] == "nao", !said[..<place].contains("que") else { return false }
         let rest = said[(place + 1)...]
@@ -156,7 +163,8 @@ extension String {
 
   func admitsALack(besides restrictions: Restrictions, on screens: [Snapshot] = []) -> Bool {
     admitsNotSeeing || sentences.contains { said in
-      said.indices.contains { place in
+      if Language.isEnglish { return Self.leavesAnOrder(said, besides: restrictions) }
+      return said.indices.contains { place in
         guard Self.lacks.contains(said[place]), Self.denials.isDisjoint(with: said[..<place].suffix(2)) else { return false }
         let rest = said[(place + 1)...].drop { ["so", "apenas"].contains($0) }
         guard let first = rest.first else { return false }
@@ -168,12 +176,13 @@ extension String {
   }
 
   private func lacks(_ name: ItemName) -> Bool {
-    guard !Self.infinitives.contains(name.words[0].suffix(2)) else { return false }
+    guard !(Language.isEnglish ? BrainRequest.isAnOrder(name.words[0]) : Self.infinitives.contains(name.words[0].suffix(2))) else { return false }
     return lists.contains { said in
       name.places(in: said).contains { place in
         let before = said[..<place.lowerBound].reversed().drop(while: Self.fillers.contains), after = said[place.upperBound...]
+        if Language.isEnglish, Self.saysItIsMissing(after) { return true }
         let isMissing = before.first.map(Self.lacks.contains) ?? false && Self.denials.isDisjoint(with: before.dropFirst().prefix(2))
-        return isMissing && after.first.map(Self.links.contains) ?? true || Array(after) == ["ainda", "nao"]
+        return isMissing && after.first.map(Self.links.contains) ?? true || Array(after) == byLanguage(["ainda", "nao"], ["not", "yet"])
       }
     }
   }
@@ -219,7 +228,7 @@ extension String {
 }
 
 extension BrainRequest {
-  private static let within: Set = ["em", "na", "nas", "no", "nos"], notPlaces: Set = ["text", "field"]
+  private static let within = Worded(["em", "na", "nas", "no", "nos"], english: ["in", "on", "inside", "under"]), notPlaces: Set = ["text", "field"]
 
   var stillShowsWhatWasClicked: Bool {
     guard screens > 0, claim == nil, let click = history.last?.wholeMatch(of: /clicar em “([^”]*)”(: deu certo, a tela mudou)?/) else { return false }

@@ -72,7 +72,7 @@ import RasanteMac
   var mouse: () -> CGPoint = { NSEvent.mouseLocation }
 
   init() {
-    let button = NSButton(title: "Limpar", target: self, action: #selector(pressClear))
+    let button = NSButton(title: tr("Limpar", "Clear"), target: self, action: #selector(pressClear))
     button.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
     button.imagePosition = .imageLeading
     button.bezelStyle = .push

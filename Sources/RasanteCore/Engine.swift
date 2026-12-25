@@ -44,13 +44,13 @@ public struct UnexpectedValue: Error, Equatable {
 public struct ElementGone: LocalizedError {
   public init() {}
 
-  public var errorDescription: String? { "O elemento saiu da tela." }
+  public var errorDescription: String? { tr("O elemento saiu da tela.", "That item left the screen.") }
 }
 
 private struct ScreenMoved: Error {}
 
 struct PausedTooLong: LocalizedError {
-  var errorDescription: String? { "A pausa ficou longa demais, e eu parei o pedido." }
+  var errorDescription: String? { tr("A pausa ficou longa demais, e eu parei o pedido.", "The pause was too long, so I stopped the request.") }
 }
 
 public protocol Hands: Sendable {
@@ -127,9 +127,9 @@ public struct BrainRequest: Equatable, Sendable {
   /// O que foi lido nas telas anteriores deste pedido e já não está à vista.
   public let earlier: [String]
   /// Uma foto de cada tela. Quase sempre vazio: só vai quando o pedido precisa.
-  public let photos: [ScreenPhoto]
+  public internal(set) var photos: [ScreenPhoto]
   /// O que se passou na tela um pouco antes delas, da mais antiga à mais nova.
-  public let frames: [Frame]
+  public internal(set) var frames: [Frame]
   /// Onde o mouse está, quando se falou em "isso" ou "aqui".
   public let pointer: Pointer?
   /// O que já está desenhado por cima da tela.
@@ -256,7 +256,7 @@ public struct Engine: Sendable {
   static let mostChecks = 2
   private static let idleLook = "falhou: olhar de novo sem fazer nada. Role a tela, use um atalho ou pergunte."
   private static let idleSight = "falhou: pedir a foto. As fotos de agora já estão aqui: aponte nelas com at"
-  private static let sightQuestion = "Para isso eu preciso ver a tela. Posso? Uma foto dela vai para a IA só em pedidos assim."
+  private static var sightQuestion: String { tr("Para isso eu preciso ver a tela. Posso? Uma foto dela vai para a IA só em pedidos assim.", "I need to see the screen for that. May I? A picture of it goes to the AI only for requests like this one.") }
   /// Sem "falhou": salvar ou tocar um vídeo também pode não mudar nada do que se lê na tela.
   private static let noChange = "a tela não mudou depois disso. Se era para abrir ou trocar algo, tente outro caminho, sem repetir. Se foi um botão como Salvar, nada mostra que gravou: confira abrindo o item de novo, se isso for um ou dois cliques, e salve outra vez só se não gravou. Se não der para conferir assim, termine com done, sem perguntar"
   /// Cliques pela foto sem efeito nenhum, antes de contar a você.
@@ -379,7 +379,7 @@ public struct Engine: Sendable {
   /// Um "não" muda o que veio antes dele, então só a frase inteira decide.
   private func isSettled(_ heard: Heard) -> Bool { !heard.readings.contains(where: \.hasNo) && !heard.forbidsSomething && !heard.readings.contains { waitsForSomething(words($0.text)) } }
 
-  private static let reordering: Set = ["antes", "primeiro"]
+  private static let reordering = Worded(["antes", "primeiro"], english: ["before", "first"])
 
   private func localStart(on heard: Heard, followUps: FollowUps) -> HeadStart? {
     guard heard.pending == nil, parser.chase(in: heard) == nil, isSettled(heard), !heard.readings.contains(where: { !Self.reordering.isDisjoint(with: words($0.text)) }) else { return nil }
@@ -572,7 +572,7 @@ public struct Engine: Sendable {
       let isUntouched = progress.history.count == started && !isUnsure(progress)
       return try await runWithModel(heard, after: progress, on: isUntouched ? seen : nil, early: isUntouched ? early : nil, recent: recent, followUps: followUps)
     } catch is UnconfirmedEffect {
-      return .failed("Não consegui confirmar o resultado. Confira a tela antes de repetir.")
+      return .failed(tr("Não consegui confirmar o resultado. Confira a tela antes de repetir.", "I couldn't confirm the result. Check the screen before trying again."))
     } catch {
       return Task.isCancelled ? .cancelled : .failed(error.localizedDescription)
     }
@@ -618,7 +618,7 @@ public struct Engine: Sendable {
     let seen = (try? await early?.plan.value)?.snapshot
     guard let screen = if let seen { seen } else { try? await hands.snapshot() },
           let name = parser.correctedLabel(heard, in: screen, corrections: corrections) else { return nil }
-    guard await companion.confirm("Você quis dizer clicar em “\(shortName(name))” no \(screen.appName)?") else { return Task.isCancelled ? .cancelled : .declined }
+    guard await companion.confirm(tr("Você quis dizer clicar em “\(shortName(name))” no \(screen.appName)?", "Did you mean click “\(shortName(name))” in \(screen.appName)?")) else { return Task.isCancelled ? .cancelled : .declined }
     guard !Task.isCancelled, let current = try? await hands.snapshot(), current.appID == screen.appID,
           current.windowTitle == screen.windowTitle,
           parser.correctedLabel(heard, in: current, corrections: corrections) == name,
@@ -626,11 +626,11 @@ public struct Engine: Sendable {
     do {
       switch try await attempt(.clickRef(item.ref), on: current, in: FrontApp(id: current.appID, name: current.appName)) {
       case .performed: return .done("")
-      case .unseen, .different: return .done("Cliquei, mas não vi nada mudar na tela.")
+      case .unseen, .different: return .done(tr("Cliquei, mas não vi nada mudar na tela.", "I clicked, but I didn't see anything change on the screen."))
       case .ended(let outcome): return outcome
-      case .stale: return .failed("O alvo mudou. Confira a tela.")
+      case .stale: return .failed(tr("O alvo mudou. Confira a tela.", "The target changed. Check the screen."))
       }
-    } catch { return Task.isCancelled ? .cancelled : .failed("Confira o resultado antes de repetir.") }
+    } catch { return Task.isCancelled ? .cancelled : .failed(tr("Confira o resultado antes de repetir.", "Check the result before trying again.")) }
   }
 
   /// nil quando um passo não deu, como um botão que não está na tela, e o modelo continua dali.
@@ -672,15 +672,15 @@ public struct Engine: Sendable {
   }
 
   func runRoutine(_ routine: Routine) async -> Outcome {
-    guard routine.isValid(using: parser) else { return .failed("Revise os passos da rotina nos ajustes.") }
+    guard routine.isValid(using: parser) else { return .failed(tr("Revise os passos da rotina nos ajustes.", "Review the routine's steps in the settings.")) }
     let preview = routine.commands.joined(separator: " → ")
-    guard await companion.confirm("Executar “\(routine.name)”? \(preview)") else { return Task.isCancelled ? .cancelled : .declined }
+    guard await companion.confirm(tr("Executar “\(routine.name)”? \(preview)", "Run “\(routine.name)”? \(preview)")) else { return Task.isCancelled ? .cancelled : .declined }
     var app = await hands.frontmostAppID()
     for (index, command) in routine.commands.enumerated() {
       guard !Task.isCancelled, await hands.frontmostAppID() == app else { return .cancelled }
-      let failure = Outcome.failed("Parei no passo \(index + 1). Confira a tela antes de repetir.")
+      let failure = Outcome.failed(tr("Parei no passo \(index + 1). Confira a tela antes de repetir.", "I stopped at step \(index + 1). Check the screen before trying again."))
       do {
-        if let placement = WindowPlacement(rawValue: fold(command)) {
+        if let placement = WindowPlacement(command: command) {
           guard !policy.blocks(app: app) else { return .blocked }
           try await hands.placeWindow(placement)
           continue
@@ -698,7 +698,7 @@ public struct Engine: Sendable {
         }
       } catch { return Task.isCancelled ? .cancelled : failure }
     }
-    return .done("Rotina concluída.")
+    return .done(tr("Rotina concluída.", "Routine finished."))
   }
 
   private func runWithModel(_ heard: Heard, after progress: Progress, on screen: Snapshot?, early: EarlyRequest?, recent: [String], followUps: FollowUps) async throws -> Outcome {
@@ -712,7 +712,7 @@ public struct Engine: Sendable {
       try await waitOut(followUps)
       later += followUps.take()
       talk.restrictions = Restrictions(heard, later: later)
-      await companion.tell(round == 0 ? "Pensando" : "Olhando o que mudou")
+      await companion.tell(round == 0 ? tr("Pensando", "Thinking") : tr("Olhando o que mudou", "Looking at what changed"))
       let isFresh = round == 0 && !followUps.hasPaused
       let plan = if isFresh, later.isEmpty, let early, early.heard.saysTheSame(as: heard) {
         try await early.plan.value
@@ -744,7 +744,7 @@ public struct Engine: Sendable {
       } catch where error.isPassing && drops < Self.mostDrops {
         try Task.checkCancellation()
         drops += 1
-        await companion.tell("A conexão falhou. Tentando de novo")
+        await companion.tell(tr("A conexão falhou. Tentando de novo", "The connection failed. Trying again"))
         try await Task.sleep(for: patience * drops)
         continue
       }
@@ -752,7 +752,7 @@ public struct Engine: Sendable {
       // Quem acabou de falar não espera a tela mudar, nem quem já viu na foto que ela mudou.
       lastScreen = followUps.isEmpty && !talk.isSettled ? talk.before ?? talk.seen.last : nil
     }
-    return .failed("Tentei \(round) vezes e não consegui terminar.")
+    return .failed(tr("Tentei \(round) vezes e não consegui terminar.", "I tried \(round) times and couldn't finish."))
   }
 
   /// O que um pedido já fez, de uma resposta do modelo para a outra.
@@ -847,7 +847,7 @@ public struct Engine: Sendable {
         (known, askedAt) = (now, .now)
         await companion.saw()
         do {
-          if let news = try await news(of: watch, in: now) { return .happened(news.isEmpty ? "Aconteceu: \(watch.goal)." : news) }
+          if let news = try await news(of: watch, in: now) { return .happened(news.isEmpty ? tr("Aconteceu: \(watch.goal).", "It happened: \(watch.goal).") : news) }
           stumbles = 0
         } catch {
           if Task.isCancelled { break }
@@ -899,7 +899,7 @@ public struct Engine: Sendable {
       try await Task.sleep(for: .milliseconds(20))
     }
     followUps.takePause()
-    await companion.tell("Continuando")
+    await companion.tell(tr("Continuando", "Continuing"))
     return true
   }
 
@@ -987,7 +987,7 @@ public struct Engine: Sendable {
 
   /// As fotos seguidas de uma tela e, no fim, a de todas, que é a de agora.
   private func shoot(_ film: Film) async throws -> (frames: [Frame], photos: [ScreenPhoto]) {
-    await companion.tell("Olhando por \(Int(film.seconds.rounded())) segundos")
+    await companion.tell(tr("Olhando por \(Int(film.seconds.rounded())) segundos", "Watching for \(Int(film.seconds.rounded())) seconds"))
     let start = ContinuousClock.now, pause = Duration.seconds(film.seconds / Double(Film.frames - 1))
     var shots: [(photos: [ScreenPhoto], at: ContinuousClock.Instant)] = []
     for index in 0..<Film.frames {
@@ -1045,7 +1045,7 @@ public struct Engine: Sendable {
         return (.clickAt(found.0), found.1, nil)
       case .drag(let source, let destination):
         let from = try await hands.inspect(source), to = try await hands.inspect(destination)
-        return (.drag(from.0, to: to.0), to.1, from.0.center == to.0.center ? .ended(.failed("Origem e destino coincidem.")) : nil)
+        return (.drag(from.0, to: to.0), to.1, from.0.center == to.0.center ? .ended(.failed(tr("Origem e destino coincidem.", "The start and the end are the same place."))) : nil)
       case .pointAt(let spot, let mark): return (.pointAt(try await hands.inspect(spot).0, mark), nil, nil)
       default: return (step, nil, nil)
       }
@@ -1151,7 +1151,7 @@ public struct Engine: Sendable {
         talk.history.append(line == .look ? Self.idleLook : Self.idleSight)
         talk.idleLooks += 1
         if talk.idleLooks > 1 { talk.failures += 1 }
-        return talk.idleLooks < Self.maxIdleLooks ? nil : .asked("Não achei isso na tela. Pode dizer de outro jeito?")
+        return talk.idleLooks < Self.maxIdleLooks ? nil : .asked(tr("Não achei isso na tela. Pode dizer de outro jeito?", "I couldn't find that on the screen. Can you say it another way?"))
       case .yourTurn(let step):
         // Ninguém aprende no meio da própria frase.
         if isEarly { return .declined }
@@ -1159,7 +1159,7 @@ public struct Engine: Sendable {
         switch try await attempt(step, on: screen, in: app) {
         case .performed, .unseen, .different:
           await companion.yourTurn()
-          guard try await personActs(since: screen, photos, followUps: followUps) else { return .asked("Quando terminar esse passo, me diga “pronto”.") }
+          guard try await personActs(since: screen, photos, followUps: followUps) else { return .asked(tr("Quando terminar esse passo, me diga “pronto”.", "When you finish this step, tell me “done”.")) }
           talk.history.append("mostrei à pessoa: \(description). \(followUps.isEmpty ? "Ela mexeu, e a tela mudou" : "Ela falou antes de eu ver a tela mudar")")
           (hasActed, hasDone) = (true, true)
           needsPhoto = !photos.isEmpty
@@ -1221,7 +1221,7 @@ public struct Engine: Sendable {
         talk.checks += 1
         talk.claim = summary
         talk.history += [forgotten, unseen].compactMap(\.self)
-        await companion.tell("Conferindo")
+        await companion.tell(tr("Conferindo", "Checking"))
         return nil
       case .step(let planned):
         let isBlind = planned.isByName && hasActed, isRepeated = planned == last?.planned
@@ -1262,11 +1262,12 @@ public struct Engine: Sendable {
           step = planned.ref.flatMap { screen.ref(of: $0, from: plan.snapshot) }.map(planned.pointed) ?? step
         }
         let isFollowing = isBlind || hasMoved && planned.ref != nil
-        let description = describe(planned.ref == nil ? step : planned, on: planned.ref == nil ? screen : plan.snapshot)
+        let asked = planned.ref == nil ? step : planned, seen = planned.ref == nil ? screen : plan.snapshot
+        let description = describe(asked, on: seen), readable = told(asked, on: seen)
         // Passar de tela em tela não é clicar sem parar no mesmo lugar.
         clicksInARow = step.isClick && (!isFollowing || isRepeated || planned.ref != nil) ? clicksInARow + 1 : 0
         if clicksInARow == Self.manyClicks + 1 {
-          guard await companion.confirm("Já foram \(Self.manyClicks) cliques seguidos. Posso continuar?") else {
+          guard await companion.confirm(tr("Já foram \(Self.manyClicks) cliques seguidos. Posso continuar?", "That's \(Self.manyClicks) clicks in a row. May I continue?")) else {
             try Task.checkCancellation()
             return .declined
           }
@@ -1276,7 +1277,7 @@ public struct Engine: Sendable {
           return .declined
         }
         // A foto já mostrou que este passo não muda nada. Fazer de novo poderia valer por dois.
-        if !step.usesPhoto, talk.history.contains(description + Self.unseen) { return .asked(noChangeSeen(description)) }
+        if !step.usesPhoto, talk.history.contains(description + Self.unseen) { return .asked(noChangeSeen(readable)) }
         let isMover = step.mayMove(screen) && !step.usesPhoto
         let before = !isMover ? nil : hasTouched ? await hands.peek() : screen
         if try await waitOut(followUps) || !followUps.isEmpty {
@@ -1284,7 +1285,7 @@ public struct Engine: Sendable {
           return nil
         }
         talk.before = before
-        if isBlind && isUnseenSwitch(step, on: screen, since: plan.snapshot) && !shown.contains(where: screen.looksLike) { refusal = .stale(" Veja antes se já está marcado.") }
+        if isBlind && isUnseenSwitch(step, on: screen, since: plan.snapshot) && !shown.contains(where: screen.looksLike) { refusal = .stale(tr(" Veja antes se já está marcado.", " First check if it's already selected.")) }
         let result = if let refusal { refusal } else { try await attempt(step, on: screen, in: app, restrictions: talk.restrictions) }
         switch result {
         case .performed:
@@ -1304,7 +1305,7 @@ public struct Engine: Sendable {
             guard let after = try await Trace.timing(.settle, { try await reaction(since: photos, near: region) }) else {
               talk.history[talk.history.count - 1] += Self.unseen
               talk.miss()
-              return talk.misses < Self.mostMisses ? nil : .asked(noChangeSeen(description))
+              return talk.misses < Self.mostMisses ? nil : .asked(noChangeSeen(readable))
             }
             talk.history[talk.history.count - 1] += ": deu certo, a tela mudou"
             (photos, arePhotosOld) = after
@@ -1318,7 +1319,7 @@ public struct Engine: Sendable {
           needsPhoto = true
           talk.history.append(try await unseen(description))
           talk.miss()
-          return talk.misses < Self.mostMisses ? nil : .asked(noChangeSeen(description))
+          return talk.misses < Self.mostMisses ? nil : .asked(noChangeSeen(readable))
         case .different(let found):
           talk.history.append(Self.kept(found, by: description))
           (talk.isSettled, talk.isGoingWell, talk.idleLooks) = (true, true, 0)
@@ -1329,7 +1330,7 @@ public struct Engine: Sendable {
           talk.history.append(failure)
           if !isFromTheScreenBefore { talk.failures += 1 }
           if talk.history.reversed().prefix(while: { $0.hasPrefix("falhou") }).count(where: { $0 == failure }) == Self.sameFailures {
-            return .asked("Tentei três vezes \(description) e não deu certo.\(reason) Quer que eu tente de outro jeito?")
+            return .asked(tr("Tentei três vezes \(readable) e não deu certo.\(reason) Quer que eu tente de outro jeito?", "I tried three times to \(readable) and it didn't work.\(reason) Want me to try another way?"))
           }
           // O caminho andou até aqui, e a espera pela tela já foi feita.
           talk.isGoingWell = isFollowing
@@ -1464,7 +1465,8 @@ public struct Engine: Sendable {
     return nil
   }
 
-  private static let sharedName = " Há mais de um com esse nome na lista", movedList = " A lista mudou de lugar, e esse nome pode ser de outro item"
+  private static var sharedName: String { tr(" Há mais de um com esse nome na lista", " There's more than one with that name in the list") }
+  private static var movedList: String { tr(" A lista mudou de lugar, e esse nome pode ser de outro item", " The list moved, and that name may belong to another item") }
 
   private func bearings(to step: Step, seenOn screen: Snapshot, in lists: [Listing]) -> [Bearing] {
     guard case .click(let name) = step else { return [] }
@@ -1510,7 +1512,7 @@ public struct Engine: Sendable {
       talk.history.append("“\(found.text)” já está na tela, em “\(shortName(found.label))”")
       talk.idleLooks += 1
       if talk.idleLooks > 1 { talk.failures += 1 }
-      return talk.idleLooks < Self.maxIdleLooks ? nil : .asked("Não achei isso na tela. Pode dizer de outro jeito?")
+      return talk.idleLooks < Self.maxIdleLooks ? nil : .asked(tr("Não achei isso na tela. Pode dizer de outro jeito?", "I couldn't find that on the screen. Can you say it another way?"))
     }
     let start = ContinuousClock.now, goal = texts.map { "“\($0)”" }
     var pages = [first], trail = Trail(direction, from: first, isWhole: texts.isEmpty), turns = 0, problem: String?, isAtEnd = false
@@ -1577,7 +1579,7 @@ public struct Engine: Sendable {
     return nil
   }
 
-  private func noChangeSeen(_ description: String) -> String { "Tentei \(description), mas não vi nada mudar na tela. Era isso mesmo?" }
+  private func noChangeSeen(_ description: String) -> String { tr("Tentei \(description), mas não vi nada mudar na tela. Era isso mesmo?", "I tried to \(description), but I didn't see anything change on the screen. Was that right?") }
 
   /// A tela que o passo anterior abriu, assim que o item do próximo aparece nela.
   private func nextScreen(after last: Snapshot, patience: Duration, isEnough: (Snapshot) -> Bool = { _ in false }, isReady: (Snapshot) -> Bool) async throws -> Snapshot {
@@ -1609,7 +1611,7 @@ public struct Engine: Sendable {
 
   /// Entre um texto e um botão com o mesmo nome, é no botão que se clica.
   private func target(_ label: String, in elements: [ScreenElement]) -> TargetMatch {
-    let asSaid = matchTarget(label, in: elements), match = asSaid == .missing ? matchTarget(withoutTail(label), in: elements) : asSaid
+    let match = labels(saidAs: label).lazy.map { matchTarget($0, in: elements) }.first { $0 != .missing } ?? .missing
     guard case .ambiguous(let same) = match else { return match }
     let controls = same.filter { $0.role != "text" }
     return controls.count == 1 ? .found(controls[0]) : match
@@ -1639,7 +1641,7 @@ public struct Engine: Sendable {
       return .performed
     }
     let app = await hands.frontmostAppID()
-    if let expected, expected.id != app, !step.opensApp { return .stale(" O app da frente deixou de ser \(expected.name).") }
+    if let expected, expected.id != app, !step.opensApp { return .stale(tr(" O app da frente deixou de ser \(expected.name).", " \(expected.name) is no longer the front app.")) }
     var snapshot = snapshot
     if step.pressesReturn, snapshot?.appID != app, !policy.blocks(app: app) { snapshot = if let now = await hands.peek() { now } else { try await hands.snapshot() } }
     let under = if let place = step.touchedPlace { await hands.name(at: place) } else { "" }
@@ -1655,10 +1657,11 @@ public struct Engine: Sendable {
     case .block: return .ended(.blocked)
     case .allow: break
     case .confirm:
-      let loss = resolved.replaced.isEmpty ? "" : ", no lugar do texto que já está lá"
-      let notice = policy.warning(in: resolved.notices).map { " A tela diz: “\(shortName($0))”" } ?? ""
+      let loss = resolved.replaced.isEmpty ? "" : tr(", no lugar do texto que já está lá", ", replacing the text that's already there")
+      let notice = policy.warning(in: resolved.notices).map { tr(" A tela diz: “\(shortName($0))”", " The screen says: “\(shortName($0))”") } ?? ""
       let isFlagged = await flagsOneOfMany(resolved.action, on: snapshot)
-      let isAllowed = await companion.confirm("Posso \(describe(resolved.judged, on: snapshot))\(loss)?\(isFlagged ? " É o que marquei na tela." : "")\(notice)")
+      let act = told(resolved.judged, on: snapshot) + loss, marked = isFlagged ? tr(" É o que marquei na tela.", " It's the one I marked on the screen.") : ""
+      let isAllowed = await companion.confirm(tr("Posso \(act)?", "May I \(act)?") + marked + notice)
       if isFlagged { try? await hands.perform(.unflag) }
       guard isAllowed else {
         // Esc com a pergunta na tela larga o pedido inteiro. Não é uma recusa.
@@ -1669,7 +1672,7 @@ public struct Engine: Sendable {
       if let place = step.touchedPlace, await hands.name(at: place) != under { return .ended(.cancelled) }
     }
     try Task.checkCancellation()
-    let progress = describe(resolved.judged, on: snapshot)
+    let progress = told(resolved.judged, on: snapshot)
     await companion.tell(progress.prefix(1).uppercased() + progress.dropFirst())
     do {
       try await hands.perform(resolved.action)
@@ -1736,7 +1739,7 @@ public struct Engine: Sendable {
       return Resolved(action: .press(target.ref), judged: .click(target.label), notices: notices(around: target.ref))
     case .choose(let label):
       // Clicar numa caixa marcada a desmarcaria.
-      let options = elements.filter { Self.options.contains($0.role) }, name = options.contains { words($0.label) == words(label) } ? label : withoutTail(label)
+      let options = elements.filter { Self.options.contains($0.role) }, name = labels(saidAs: label).first { name in options.contains { words($0.label) == words(name) } } ?? withoutTail(label)
       guard case .found(let target) = matchTarget(name, in: options), words(target.label) == words(name), target.value != "checked" else { return nil }
       return Resolved(action: .press(target.ref), judged: .click(target.label), notices: notices(around: target.ref))
     case .fillField(let name, let text, let replaces):
@@ -1831,28 +1834,32 @@ private extension Spot {
   }
 }
 
-private func describe(_ step: Step, on snapshot: Snapshot?) -> String {
-  func label(_ ref: Int) -> String { snapshot?.elements.first { $0.ref == ref }?.label ?? "elemento \(ref)" }
+private func describe(_ step: Step, on snapshot: Snapshot?) -> String { Language.$here.withValue(.portuguese) { told(step, on: snapshot) } }
+
+private func told(_ step: Step, on snapshot: Snapshot?) -> String {
+  func label(_ ref: Int) -> String { snapshot?.elements.first { $0.ref == ref }?.label ?? tr("elemento \(ref)", "item \(ref)") }
   return switch step {
-  case .openApp(let name): "abrir \(name)"
-  case .click(let label): label.isEmpty ? "clicar num botão sem nome" : "clicar em “\(shortName(label))”"
-  case .choose(let label): describe(.click(label), on: nil)
-  case .fillField(let name, let text, _): "preencher “\(snapshot?.elements.first { words($0.label) == words(name) }?.label ?? name)” com “\(text)”"
-  case .clickRef(let ref, _): describe(.click(label(ref)), on: nil)
-  case .clickAt(let spot): describe(.click(spot.name), on: nil)
-  case .pointAt(let spot, _): "mostrar “\(shortName(spot.name))”"
-  case .draw(let sketch): "desenhar" + (sketch.note.isEmpty ? "" : " “\(shortName(sketch.note))”")
-  case .clear: "limpar os desenhos"
-  case .stopWatching: "parar de olhar"
-  case .drag(let thing, let goal): "arrastar “\(shortName(thing.name))” até “\(shortName(goal.name))”"
-  case .pointRef(let ref, _): "mostrar “\(shortName(label(ref)))”"
-  case .fill(let ref, let text): "preencher “\(shortName(label(ref)))” com “\(text)”"
-  case .type(let text): "digitar “\(text)”"
-  case .key(let key): "apertar \(key)"
-  case .scroll(let direction): "rolar para \(direction.name)"
-  case .stop: "parar"
+  case .openApp(let name): tr("abrir \(name)", "open \(name)")
+  case .click(let label): label.isEmpty ? tr("clicar num botão sem nome", "click a button with no name") : tr("clicar em “\(shortName(label))”", "click “\(shortName(label))”")
+  case .choose(let label): told(.click(label), on: nil)
+  case .fillField(let name, let text, _): filling(snapshot?.elements.first { words($0.label) == words(name) }?.label ?? name, with: text)
+  case .clickRef(let ref, _): told(.click(label(ref)), on: nil)
+  case .clickAt(let spot): told(.click(spot.name), on: nil)
+  case .pointAt(let spot, _): tr("mostrar “\(shortName(spot.name))”", "show “\(shortName(spot.name))”")
+  case .draw(let sketch): tr("desenhar", "draw") + (sketch.note.isEmpty ? "" : " “\(shortName(sketch.note))”")
+  case .clear: tr("limpar os desenhos", "clear the drawings")
+  case .stopWatching: tr("parar de olhar", "stop watching")
+  case .drag(let thing, let goal): tr("arrastar “\(shortName(thing.name))” até “\(shortName(goal.name))”", "drag “\(shortName(thing.name))” to “\(shortName(goal.name))”")
+  case .pointRef(let ref, _): tr("mostrar “\(shortName(label(ref)))”", "show “\(shortName(label(ref)))”")
+  case .fill(let ref, let text): filling(shortName(label(ref)), with: text)
+  case .type(let text): tr("digitar “\(text)”", "type “\(text)”")
+  case .key(let key): tr("apertar \(key)", "press \(key)")
+  case .scroll(let direction): tr("rolar para \(direction.name)", "scroll \(direction.rawValue)")
+  case .stop: tr("parar", "stop")
   }
 }
+
+private func filling(_ name: String, with text: String) -> String { tr("preencher “\(name)” com “\(text)”", "fill “\(name)” with “\(text)”") }
 
 private extension ScrollDirection {
   var name: String {

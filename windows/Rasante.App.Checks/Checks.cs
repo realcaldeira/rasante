@@ -111,10 +111,22 @@ var turned = Motion.ArrowAt(0, 0, 1, 1, Math.PI / 2)[1]; Near("girar 90° leva o
 Check("a seta em voo cabe no quadro com folga", Enumerable.Range(0, 200).All(at => Motion.FlyingArrow(at * 0.1).All(point => point.X is > -4 and < 30 && point.Y is > -4 and < 30)));
 Same("já está no ponto: sem voo", Motion.Glide(1), TimeSpan.Zero);
 Near("voo curto", Motion.Glide(30).TotalSeconds, 0.1); Near("voo médio", Motion.Glide(750).TotalSeconds, 0.15); Near("voo comprido", Motion.Glide(9000).TotalSeconds, 0.2);
-Near("água parada é reta", Motion.Water(10, 3, 0, 220), 174); Near("desligado não tem onda", Motion.Swell(false, 1), 0);
-var flight = Motion.LowFlight(520, 220, 0, 0, 17);
-Near("a ponta da seta sobre a água", flight.Arrow[0].Y, 157); Near("o reflexo do outro lado", flight.Reflection[0].Y, 191);
-for (var at = 0; at < 7; at++) Near("na água parada o reflexo é um espelho", flight.Arrow[at].Y - 174, 174 - flight.Reflection[at].Y, 1e-9);
+Flight sea = new(); sea.Step(0, false, 0, isInstant: true); var still = sea.Arrow(540);
+Near("desligado, o sol fica debaixo da água", sea.Sun(540).Y, 200); Check("desligado, a cena está parada", sea.IsSettled(false)); Same("desligado, sem rastro", sea.Trail(540).Sum(point => point.Strength), 0.0);
+Near("desligado, a seta voa baixo", (Wave.Near.At(244, 0, 0) + Wave.Near.At(296, 0, 0)) / 2 - still.Arrow[0].Y, 12); Check("o reflexo fica embaixo da seta", still.Reflection[0].Y > still.Arrow[0].Y);
+for (var frame = 1; frame <= 180; frame++) sea.Step(frame / 60.0, true, 1, isInstant: false);
+Check("ligado, o sol nasce em até três segundos", sea.Awake > 0.99 && sea.Sun(540).Y < 136 && sea.IsSettled(true)); Check("a voz levanta a água", sea.Swell > 0.99);
+Check("o rastro vai sumindo", sea.Trail(540).Zip(sea.Trail(540).Skip(1)).All(pair => pair.First.Strength > pair.Second.Strength && pair.First.Weight > pair.Second.Weight));
+foreach (var wave in new[] { Wave.Far, Wave.Middle, Wave.Near }) Check("a onda cabe na cena", sea.Water(wave, 540)[1..^1].All(point => point.Y is > 120 and < 190));
+sea.Pointer = 5; for (var frame = 181; frame <= 420; frame++) sea.Step(frame / 60.0, true, 0, isInstant: false);
+Near("a seta segue o mouse sem sair da cena", sea.Place, 0.86, 1e-3); Check("em silêncio, a água acalma", sea.Swell < 0.01);
+sea.Sink(); Near("a janela aberta começa com o sol nascendo", sea.Sun(540).Y, 200);
+Flight paused = new(); paused.Step(0, true, 0, false); paused.Step(3600, true, 0, false); Check("uma pausa comprida não faz a cena saltar", paused.Phase < 0.06);
+foreach (var isBack in new[] { true, false }) Check("a maré da legenda fica no pé do cartão", Enumerable.Range(0, 600).All(at => Motion.Tide(at, at * 0.1, at % 2, isBack) is > 0 and < 26));
+Same("o respingo sai de perto da ponta", Motion.Splash(0).From, 21.0); Near("vai até a borda da janela", Motion.Splash(1).To, 41); Near("e some", Motion.Splash(1).Strength, 0);
+Check("cada raio anda sempre para fora", Enumerable.Range(0, 99).All(at => Motion.Splash(at / 100.0) is var one && Motion.Splash((at + 1) / 100.0) is var next && next.From >= one.From && next.To >= one.To && one.To >= one.From));
+(double, double)[] tick = [(0, 0), (3, 4), (3, 14)];
+Same("o traço ainda não começou", Motion.Part(tick, 0).Length, 1); Near("um terço do traço", Motion.Part(tick, 1 / 3.0)[^1].Y, 4); Same("dois terços do traço", Motion.Part(tick, 2 / 3.0)[^1], (3.0, 9.0)); Same("o traço inteiro", Motion.Part(tick, 1)[^1], (3.0, 14.0));
 
 // Voz
 VoiceLevel voice = new(); voice.Hear(-24); Near("voz alta", voice.Current, 1); voice.Hear(double.NegativeInfinity); Near("desce aos poucos", voice.Current, 0.93);
@@ -130,6 +142,19 @@ Check("baixando", (on with { Download = 0 }) is { IsHearing: false, Headline: "P
 Same("linha do download", ListeningState.DownloadLine(0.42), "Baixando o reconhecimento de voz… 42%"); Same("quase", ListeningState.DownloadLine(0.9999), "Baixando o reconhecimento de voz… 99%");
 foreach (var isOn in new[] { true, false }) foreach (var mic in new MicrophoneStatus?[] { null, MicrophoneStatus.Opening, MicrophoneStatus.Hearing, MicrophoneStatus.Missing, MicrophoneStatus.Silent })
     Check("a dica cabe nos 127 caracteres do Windows", new ListeningState(isOn, mic).Tip([]).Length <= 127);
+
+Languages.Current = Language.English;
+Same("ouvindo, em inglês", on.Headline, "Listening"); Same("dica em inglês", on.Tip([]), "Rasante: Listening. Click to turn listening off.");
+Same("dica desligada em inglês", default(ListeningState).Tip([]), "Rasante: Off. Click to turn listening on.");
+Same("dica de olho em inglês", on.Tip(["the download is done"]), "Rasante: Listening. Watching: the download is done. Click to turn listening off.");
+Same("linha do download em inglês", ListeningState.DownloadLine(0.42), "Downloading speech recognition… 42%");
+Same("modelo em inglês", ModelMenu.Title(new(Provider.Claude, "claude-haiku-5-5"), isDetailed: true), "Haiku 5.5, the fastest and cheapest");
+Same("automático em inglês", ModelMenu.Title(new(Provider.Claude), isDetailed: true), "Automatic (recommended)");
+foreach (var isOn in new[] { true, false }) foreach (var mic in new MicrophoneStatus?[] { null, MicrophoneStatus.Opening, MicrophoneStatus.Hearing, MicrophoneStatus.Missing, MicrophoneStatus.Silent })
+    Check("a dica em inglês cabe nos 127 caracteres do Windows", new ListeningState(isOn, mic).Tip([new('x', 200)]) is { Length: <= 127 } tip && !tip.Contains("Clique") && tip.Contains("Watching: x"));
+Languages.Current = Language.Portuguese;
+Same("de volta ao português", on.Headline, "Ouvindo"); Same("modelo em português", ModelMenu.Title(new(Provider.Claude, "claude-haiku-5-5"), isDetailed: true), "Haiku 5.5, o mais rápido e barato");
+Same("dica de olho", on.Tip(["o download terminar"]), "Rasante: Ouvindo. De olho: o download terminar. Clique para desligar a escuta.");
 
 // Ajustes
 var folder = Path.Combine(Path.GetTempPath(), "rasante-prova-" + Guid.NewGuid().ToString("N")); var file = Path.Combine(folder, "Rasante", "ajustes.json");
@@ -176,6 +201,28 @@ File.WriteAllText(file, """{"listens": false, "routines": [3, {"name": 5}, {"nam
 Check("uma entrada estragada não leva as outras", new Preferences(file) is { Listens: false, Routines: [{ Name: "Boa" }], Corrections: [] });
 File.WriteAllText(file, """{"needsName": true, "corrections": [{"app": "loja", "spoken": "avança"}, {"app": "loja", "spoken": "avança", "label": "Continuar"}, null]}""");
 Check("nem uma correção pela metade", new Preferences(file) is { NeedsName: true, Routines: [], Corrections: [var complete] } && complete == forward);
+
+Preferences picked = new(Path.Combine(folder, "ia.json"));
+Check("de fábrica, Claude no automático e em português", picked is { Choice: { Provider: Provider.Claude, Model: null }, Language: Language.Portuguese, KnowsPlanUse: false });
+picked.Choice = new(Provider.Gemini, "gemini-3.6-flash"); picked.Choice = new(Provider.ChatGPT); picked.Language = Language.English; picked.KnowsPlanUse = true;
+Preferences reopened = new(Path.Combine(folder, "ia.json"));
+Check("a IA, o modelo de cada uma e o idioma voltam", reopened is { Choice: { Provider: Provider.ChatGPT, Model: null }, Language: Language.English, KnowsPlanUse: true } && reopened.ChoiceOf(Provider.Gemini).Model?.Id == "gemini-3.6-flash");
+reopened.Choice = new(Provider.Gemini);
+Check("voltar ao automático esquece o modelo", new Preferences(Path.Combine(folder, "ia.json")).Choice is { Provider: Provider.Gemini, Model: null });
+File.WriteAllText(file, """{"provider": "Outra", "language": "fr-FR", "models": {"Gemini": "gemini-1.0-pro", "ChatGPT": 5}}""");
+Check("uma IA, um idioma ou um modelo que não existe valem o de fábrica", new Preferences(file) is { Choice: { Provider: Provider.Claude, Model: null }, Language: Language.Portuguese } odd && odd.ChoiceOf(Provider.Gemini).Model is null);
+
+List<ModelChoice> clicked = [];
+var menu = ModelMenu.Lines(new(Provider.ChatGPT, "gpt-6.1-terra"), provider => provider == Provider.Gemini ? AccountState.None : AccountState.Key, clicked.Add);
+Same("um título por IA", string.Join(", ", menu.Where(line => line.Press is null && line != MenuLine.Divider).Select(line => line.Title)), "Claude, ChatGPT, Gemini");
+Same("só o modelo em uso tem a marca", string.Join(", ", menu.Where(line => line.IsChosen).Select(line => line.Title)), "GPT-6.1 Terra");
+Same("sem login, o caminho é entrar", string.Join(", ", menu.SkipWhile(line => line.Title != "Gemini").Skip(1).Select(line => line.Title)), "Entrar…");
+foreach (var line in menu) line.Press?.Invoke();
+Check("cada linha escolhe o que diz", clicked.Count == 10 && clicked.Distinct().Count() == 10 && clicked[^1] == new ModelChoice(Provider.Gemini));
+foreach (var provider in Providers.All)
+    foreach (var state in Enum.GetValues<AccountState>())
+        Check($"textos da conta: {provider}, {state}", AccountText.Detail(provider, state, false) != "" && AccountText.Note(provider, state).EndsWith('.') && AccountText.Guide(provider).Page.Scheme == "https");
+Same("esperando o navegador", AccountText.Detail(Provider.Claude, AccountState.None, true), "Termine no navegador");
 
 // Ícone da bandeja
 var image = new byte[20 * 20 * 4]; image[0] = 64; image[1] = 32; image[2] = 128; image[3] = 128;
@@ -241,11 +288,15 @@ string Points((double X, double Y)[] points) => string.Join(' ', points.Select(p
 StringBuilder svg = new("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1080\" height=\"520\">");
 for (var dark = 0; dark < 2; dark++)
 {
-    double time = 4.2 + dark * 3.1, swell = Motion.Swell(true, 0.8);
-    var water = string.Join(' ', Enumerable.Range(0, 175).Select(at => string.Create(CultureInfo.InvariantCulture, $"{at * 3},{Motion.Water(at * 3, time, swell, 220):0.##}")));
-    var (arrow, reflection) = Motion.LowFlight(520, 220, time, swell, 26);
-    svg.Append($"<g transform=\"translate({dark * 540},0)\"><rect width=\"520\" height=\"220\" fill=\"{(dark == 1 ? "#0D2933" : "#CCE8ED")}\"/><polygon points=\"0,220 {water} 522,220\" fill=\"{(dark == 1 ? "#1A6B80" : "#0D5C70")}\"/>"
-        + $"<polygon points=\"{Points(reflection)}\" fill=\"#fff\" fill-opacity=\".14\"/><polygon points=\"{Points(arrow)}\" fill=\"#FF8D28\" stroke=\"#fff\" stroke-width=\"5\" stroke-linejoin=\"round\" paint-order=\"stroke\"/><polygon points=\"{Points(arrow)}\" fill=\"#FF8D28\"/></g>");
+    Flight view = new();
+    for (var frame = 0; frame <= 200 + dark * 40; frame++) view.Step(frame / 60.0, true, 0.7, isInstant: false);
+    var (arrow, reflection) = view.Arrow(520); var (sunX, sunY) = view.Sun(520);
+    svg.Append($"<svg x=\"{dark * 540}\" width=\"520\" height=\"232\"><rect width=\"520\" height=\"232\" fill=\"{(dark == 1 ? "#143D54" : "#D4EDEB")}\"/><circle cx=\"{Points([(sunX, 0)]).Split(',')[0]}\" cy=\"{Points([(sunY, 0)]).Split(',')[0]}\" r=\"33\" fill=\"#FFAB3D\"/>");
+    foreach (var (wave, fill) in new[] { (Wave.Far, dark == 1 ? "#1C4F61" : "#66ADBA"), (Wave.Middle, dark == 1 ? "#0F3D4D" : "#247D91"), (Wave.Near, dark == 1 ? "#082E3B" : "#0B5466") }) svg.Append($"<polygon points=\"{Points(view.Water(wave, 520))}\" fill=\"{fill}\"/>");
+    svg.Append($"<polygon points=\"{Points(reflection)}\" fill=\"#fff\" fill-opacity=\".12\"/>");
+    var trail = view.Trail(520);
+    foreach (var (from, to) in trail.Zip(trail.Skip(1))) svg.Append(string.Create(CultureInfo.InvariantCulture, $"<path d=\"M{from.X:0.#},{from.Y:0.#}L{to.X:0.#},{to.Y:0.#}\" stroke=\"#FF781A\" stroke-opacity=\"{to.Strength:0.##}\" stroke-width=\"{to.Weight:0.##}\"/>"));
+    svg.Append($"<polygon points=\"{Points(arrow)}\" stroke=\"#fff\" stroke-width=\"5\" stroke-linejoin=\"round\"/><polygon points=\"{Points(arrow)}\" fill=\"#FF8D28\"/></svg>");
 }
 for (var at = 0; at < 8; at++) svg.Append($"<g transform=\"translate({20 + at * 60},240) scale(2)\"><rect width=\"26\" height=\"26\" fill=\"#0B2C35\"/><polygon points=\"{Points(Motion.FlyingArrow(at * 0.35))}\" fill=\"#FF8D28\"/></g>");
 string Web(Tone tone) => string.Create(CultureInfo.InvariantCulture, $"rgba({tone.Red},{tone.Green},{tone.Blue},{tone.Alpha:0.##})");
@@ -262,7 +313,7 @@ foreach (var ink in Enum.GetValues<Rasante.Core.Ink>())
     Stroke(Figures.Around(item, (int)ink % 2 == 0 ? MarkShape.Box : MarkShape.Circle, 1), ink);
     Stroke(Figures.Of(Sketch.Of(SketchShape.Arrow, [new(item.X, 480), new(item.X + 50, 490), new(item.X + 90, 430)])!, 1), ink);
 }
-foreach (var (glyph, at) in new[] { Glyph.Eye, Glyph.Microphone, Glyph.Warning }.Select((glyph, at) => (glyph, at)))
-    svg.Append($"<g transform=\"translate({520 + at * 60},250) scale(2)\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#FF8D28\"/><path d=\"{glyph.Fill}\" fill=\"#1F1200\"/><path d=\"{glyph.Line}\" fill=\"none\" stroke=\"#1F1200\" stroke-width=\"{Points([(glyph.Weight, 0)]).Split(',')[0]}\" stroke-linecap=\"round\"/></g>");
+foreach (var (glyph, at) in new[] { Glyph.Eye, Glyph.Microphone, Glyph.Warning, Glyph.Keyboard, Glyph.Steps, Glyph.Spark, Glyph.Tick, Glyph.Down, Glyph.More }.Select((glyph, at) => (glyph, at)))
+    svg.Append($"<g transform=\"translate({500 + at * 62},250) scale(2)\"><rect width=\"24\" height=\"24\" rx=\"5\" fill=\"#FF8D28\"/><path d=\"{glyph.Fill}\" fill=\"#1F1200\"/><path d=\"{glyph.Line}\" fill=\"none\" stroke=\"#1F1200\" stroke-width=\"{Points([(glyph.Weight, 0)]).Split(',')[0]}\" stroke-linecap=\"round\"/></g>");
 if (args.Length > 0) File.WriteAllText(args[0], svg.Append("</svg>").ToString());
 Console.WriteLine($"{count - failures} de {count} certas"); return failures;
