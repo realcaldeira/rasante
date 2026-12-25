@@ -193,7 +193,8 @@ if arguments.isEmpty || arguments[0] == "--background" {
     if options.contains("--new") { judge.longTasks += OfficeTask.blind }
     judge.reacts = options.contains("--reaction")
     judge.films = Film.folder(in: arguments)
-    await judge.run(tools, mode: options.contains("--text") ? .text : .voice, extended: options.contains("--benchmark") || round != nil, round: round)
+    judge.isAutomatic = options.contains("--auto")
+    await judge.run(tools, mode: judge.isAutomatic || options.contains("--text") ? .text : .voice, extended: options.contains("--benchmark") || round != nil, round: round)
     exit(0)
   }
 } else {
