@@ -719,7 +719,7 @@ import Testing
   @Test func theRestOfTheTextIsWrittenWithIt() async {
     let hands = FakeHands([Self.form]), brain = FakeBrain([[.done("Ok.")]]), conversation = conversation(hands, brain)
     say("No recado coloca pediu desconto", to: conversation)
-    await waitUntil { await hands.performed.count == 1 }
+    await waitUntil { await hands.performed.count == 1 && !conversation.isWorking }
     say("Depois me avisa.", to: conversation)
     await waitUntil { await hands.performed.count == 2 }
     #expect(await hands.performed == [.fill(ref: 1, text: "pediu desconto"), .fill(ref: 1, text: "pediu desconto depois me avisa")])
@@ -730,7 +730,7 @@ import Testing
   func anOrderAfterTheSilenceIsAnotherRequest(said: String, rest: String) async {
     let hands = FakeHands([Self.form]), brain = FakeBrain([[.done("Ok.")]]), conversation = conversation(hands, brain)
     say(Heard(said), to: conversation)
-    await waitUntil { await hands.performed.count == 1 }
+    await waitUntil { await hands.performed.count == 1 && !conversation.isWorking }
     let first = await hands.performed
     say(Heard(rest), to: conversation)
     await waitUntil { await hands.performed.contains(.press(3)) }
@@ -782,7 +782,7 @@ import Testing
   @Test func muchLaterItIsAnotherRequest() async {
     let hands = FakeHands([Self.form]), brain = FakeBrain([[.done("Ok.")]]), conversation = conversation(hands, brain, breath: .milliseconds(5))
     say("No recado escreve cliente vai ligar", to: conversation)
-    await waitUntil { await hands.performed.count == 1 }
+    await waitUntil { await hands.performed.count == 1 && !conversation.isWorking }
     try? await Task.sleep(for: .milliseconds(20))
     say("e volta amanhã", to: conversation)
     await waitUntil { !brain.requests.isEmpty }

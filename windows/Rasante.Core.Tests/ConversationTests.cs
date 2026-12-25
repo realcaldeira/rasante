@@ -1238,7 +1238,7 @@ public class ConversationTests
         var (hands, brain) = (new FakeHands([Form]), new FakeBrain([[Done("Ok.")]]));
         var conversation = NewConversation(hands, brain);
         Say("No recado coloca pediu desconto", conversation);
-        await WaitUntil(() => hands.Performed.Length == 1);
+        await WaitUntil(() => hands.Performed.Length == 1 && !conversation.IsWorking);
         Say("Depois me avisa.", conversation);
         await WaitUntil(() => hands.Performed.Length == 2);
         Assert.Equal([new HandAction.Fill(1, "pediu desconto"), new HandAction.Fill(1, "pediu desconto depois me avisa")], hands.Performed);
@@ -1254,7 +1254,7 @@ public class ConversationTests
         var (hands, brain) = (new FakeHands([Form]), new FakeBrain([[Done("Ok.")]]));
         var conversation = NewConversation(hands, brain);
         Say(said, conversation);
-        await WaitUntil(() => hands.Performed.Length == 1);
+        await WaitUntil(() => hands.Performed.Length == 1 && !conversation.IsWorking);
         var first = hands.Performed;
         Say(rest, conversation);
         await WaitUntil(() => hands.Performed.Contains(new HandAction.Press(3)));
@@ -1345,7 +1345,7 @@ public class ConversationTests
         var (hands, brain) = (new FakeHands([Form]), new FakeBrain([[Done("Ok.")]]));
         var conversation = NewConversation(hands, brain, breath: Milliseconds(5));
         Say("No recado escreve cliente vai ligar", conversation);
-        await WaitUntil(() => hands.Performed.Length == 1);
+        await WaitUntil(() => hands.Performed.Length == 1 && !conversation.IsWorking);
         await Task.Delay(20);
         Say("e volta amanhã", conversation);
         await WaitUntil(() => brain.Requests.Length > 0);
