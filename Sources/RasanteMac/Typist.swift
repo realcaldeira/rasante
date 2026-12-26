@@ -44,6 +44,7 @@ import RasanteCore
   var patience = Duration.milliseconds(1500), openingPatience = Duration.seconds(4)
   var isShown: () -> Bool
   var launch: () async -> Void
+  var activate: () -> Void
   var press: (Key) -> Void = { $0.post() }
   var type: (String) -> Void = InputEvents.type
   var isFocused: (AXUIElement) -> Bool
@@ -55,6 +56,11 @@ import RasanteCore
     self.opening = opening
     isShown = { !Self.panels(of: pid).isEmpty }
     launch = { await Self.reopen(pid) }
+    activate = {
+      guard let app = NSRunningApplication(processIdentifier: pid) else { return }
+      NSApp.yieldActivation(to: app)
+      app.activate()
+    }
     holdsKeyboard = {
       let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
       return front == pid || front == ProcessInfo.processInfo.processIdentifier && NSApp.keyWindow == nil
@@ -65,20 +71,29 @@ import RasanteCore
   }
 
   public func send(_ text: String, onSent: () -> Void) async throws {
-    guard let field = try await openField() else { return try await sendWithoutAField(text, onSent: onSent) }
+    guard var field = try await openField() else { return try await sendWithoutAField(text, onSent: onSent) }
+    let needsKeyboard = opening.contains(.launch)
+    if needsKeyboard, !holdsKeyboard() {
+      activate()
+      guard await soon({ holdsKeyboard() }) else { throw Failure.noFocus }
+      guard let current = self.field() else { throw Failure.noField }
+      field = current
+    }
+    func ready() -> Bool { (!needsKeyboard || holdsKeyboard()) && isFocused(field) }
     AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-    if !(await soon({ isFocused(field) })) {
+    if !(await soon(ready)) {
       if let place = frame(of: field) { InputEvents.click(at: CGPoint(x: place.midX, y: place.midY)) }
-      guard await soon({ isFocused(field) }) else { throw Failure.noFocus }
+      guard await soon(ready) else { throw Failure.noFocus }
     }
     if !written(in: field).isEmpty {
       press(.combo("cmd+a"))
       press(.combo("delete"))
       guard await soon({ written(in: field).isEmpty }) else { throw Failure.notWritten }
+      guard ready() else { throw Failure.noFocus }
     }
     type(text)
     guard await soon({ written(in: field) == text }) else { throw Failure.notWritten }
-    guard isFocused(field) else { throw Failure.noFocus }
+    guard ready() else { throw Failure.noFocus }
     press(.enter)
     onSent()
     guard await soon({ written(in: field) != text || self.field() == nil }) else { throw Failure.notSent }
@@ -184,10 +199,7 @@ import RasanteCore
         _ = await soon({ isShown() }, within: openingPatience)
       case .toggle(let key):
         guard isShown() else { continue }
-        if let app = NSRunningApplication(processIdentifier: pid) {
-          NSApp.yieldActivation(to: app)
-          app.activate()
-        }
+        activate()
         press(key)
       }
       if await soon({ field() != nil }), let field = field() { return field }

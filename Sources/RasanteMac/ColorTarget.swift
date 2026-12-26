@@ -79,8 +79,10 @@ struct ColorTarget {
       }
       let w = right - left + 1, h = bottom - top + 1
       let ratio = Double(count) / Double(w * h)
+      let center = (top + bottom) / 2 * rowBytes + (left + right) / 2 * 4
       guard min(w, h) >= 5, left > 0, top > 0, right + 1 < width, bottom + 1 < height,
             abs(Double(w) * dx - Double(h) * dy) <= Double(w) * dx * 0.25,
+            !round || Int(bytes[center + wanted]) > Int(max(bytes[center + first], bytes[center + second])) + 40,
             round ? (0.61...0.9).contains(ratio) : ratio > 0.91 else { continue }
       matches.append(CGRect(x: frame.minX + Double(left) * dx, y: frame.minY + Double(top) * dy, width: Double(w) * dx, height: Double(h) * dy))
     }

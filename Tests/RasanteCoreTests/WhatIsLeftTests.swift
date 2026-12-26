@@ -40,6 +40,49 @@ struct WhatIsLeftTests {
     Engine(parser: parser, hands: hands, brain: brain, companion: Quiet(), patience: patience)
   }
 
+  private func counter(_ value: Int, offset: Int = 0) -> Snapshot {
+    Snapshot(appID: "local.loja", appName: "Loja", elements: [
+      ScreenElement(ref: offset + 1, role: "text", label: "Unidades: \(value)"),
+      ScreenElement(ref: offset + 2, role: "button", label: "Diminuir"),
+      ScreenElement(ref: offset + 3, role: "button", label: "Aumentar"),
+    ])
+  }
+
+  @Test func adjustsTheCounterUsingTheLatestButtons() async {
+    let hands = Pages([counter(2), counter(3, offset: 10), counter(4, offset: 20)]), brain = FakeBrain([[.ignore]])
+    let subject = engine(hands, brain), request = Heard("Aumente as unidades para quatro")
+    #expect(subject.anticipate(request) == nil)
+    #expect(await subject.run(request) == .done(""))
+    #expect(await hands.performed == [.press(3), .press(13)])
+    #expect(brain.requests.isEmpty)
+  }
+
+  @Test func lowersTheCounterOnlyUntilTheTarget() async {
+    let hands = Pages([counter(5), counter(4)]), brain = FakeBrain([[.ignore]])
+    #expect(await engine(hands, brain).run("Diminui unidades para 4") == .done(""))
+    #expect(await hands.performed == [.press(2)])
+    #expect(brain.requests.isEmpty)
+  }
+
+  @Test(arguments: [1, 3, 6]) func stopsWhenTheCounterDoesNotMoveByOne(next: Int) async {
+    let hands = Pages([counter(1), counter(next)]), brain = FakeBrain([[.ignore]])
+    let result = await engine(hands, brain).run("Aumenta unidades para 4")
+    guard case .failed = result else {
+      Issue.record("Expected an unconfirmed adjustment")
+      return
+    }
+    #expect(await hands.performed == [.press(3)])
+    #expect(brain.requests.isEmpty)
+  }
+
+  @Test func doesNotGuessBetweenCountersOrConflictingReadings() throws {
+    let request = try #require(CounterAdjustment("Aumenta unidades para 5"))
+    let screen = Snapshot(appID: "local.loja", appName: "Loja", elements: counter(2).elements + counter(1, offset: 10).elements)
+    #expect(request.read(screen) == nil)
+    #expect(CounterAdjustment(Heard(sentence: Reading("Aumenta unidades para 5"), dictation: Reading("Aumenta unidades para 6"))) == nil)
+    #expect(CounterAdjustment("Aumenta unidades para 2,5") == nil)
+  }
+
   private func said(to request: BrainRequest?) throws -> String {
     let request = try #require(request), data = try #require(try ModelBrain.urlRequest(for: request, credential: .apiKey("chave")).httpBody)
     let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any]), messages = try #require(body["messages"] as? [[String: Any]])

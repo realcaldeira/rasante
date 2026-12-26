@@ -79,7 +79,6 @@ private final class BubbleView: NSHostingView<CaptionStage> {
     model.level = level
     model.onAnswer = { [weak self] in self?.resolve($0) }
     model.field.font = .systemFont(ofSize: 17)
-    model.field.placeholderString = tr("abre o Safari", "open Safari")
     model.field.isBordered = false
     model.field.drawsBackground = false
     model.field.focusRingType = .none
@@ -306,7 +305,8 @@ private final class BubbleView: NSHostingView<CaptionStage> {
   /// nil quando a pessoa desiste com Esc.
   func readRequest(_ prompt: String) async -> String? {
     model.field.stringValue = ""
-    present(Caption(text: prompt, look: .writing))
+    model.field.placeholderString = isAsking ? tr("Sim ou não", "Yes or no") : prompt
+    present(Caption(text: isAsking ? prompt : "", look: .writing))
     bubblePanel.acceptsTyping = true
     panel.makeKeyAndOrderFront(nil)
     Task {

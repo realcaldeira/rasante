@@ -22,6 +22,19 @@ extension ScreenTests {
 }
 
 struct EffectTests {
+  @Test func aSelectionRingIsNotAFilledCircle() throws {
+    var pixels = [UInt8](repeating: 0, count: 64 * 64 * 4)
+    for y in 0..<64 {
+      for x in 0..<64 {
+        let radius = hypot(Double(x - 18), Double(y - 32))
+        if (2...7).contains(radius) || hypot(Double(x - 46), Double(y - 32)) <= 7 { pixels[(y * 64 + x) * 4 + 2] = 240 }
+      }
+    }
+    let blue = try #require(ColorTarget("círculo azul"))
+    let found = blue.locate(pixels, width: 64, height: 64, frame: CGRect(x: 0, y: 0, width: 64, height: 64), near: CGPoint(x: 32, y: 32))
+    #expect(found?.midX == 46.5)
+  }
+
   @Test func colorAndShapeAreBothRequired() throws {
     let frame = CGRect(x: -60, y: 80, width: 64, height: 64)
     let point = CGPoint(x: -28, y: 112)

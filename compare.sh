@@ -6,8 +6,9 @@
 # Só um deles: ./compare.sh rasante ou ./compare.sh skydive. Juntar várias rodadas num placar: ./compare.sh placar
 cd "${0:A:h}"
 if [[ $1 == --help ]]; then
-  print 'Uso: ./compare.sh [rasante|skydive] [--benchmark | --long | --hard | --new | --reaction] [--auto | --text] [--round=1..5]'
+  print 'Uso: ./compare.sh [rasante|skydive] [--benchmark | --long | --hard | --new | --reaction] [--auto | --text] [--sem-ia] [--round=1..5]'
   print 'Com --auto: a prova digita os pedidos sozinha nos dois, sem microfone. Não mexa no mouse nem no teclado até o fim.'
+  print 'Com --sem-ia: o Rasante usa só ações locais, sem consultar contas ou modelos. O Skydive continua usando o plano dele.'
   print 'Sem --benchmark: 10 tarefas. Com --benchmark: 50 tarefas, cinco rodadas por assistente, usando voz ou --text. --round=N seleciona uma rodada.'
   print 'Com --long: 11 tarefas longas num escritório de teste. Com --hard: 9 difíceis. Com --new: 14 que nenhum dos dois viu antes, as mais justas. Com --reaction: um minuto clicando num alvo que muda de lugar. Podem ser somadas.'
   print 'A cada rodada a ordem dos dois se inverte. Nas longas, clique em “Ele parou” quando o assistente disser que terminou sem a prova encerrar.'

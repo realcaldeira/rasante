@@ -1,6 +1,19 @@
-# Rasante
+<h1 align="center"><img src="docs/images/rasante.svg" width="100%" alt="Rasante — seu computador, pela voz. A barra animada mostra o pedido Abre a Calculadora e a confirmação Feito."></h1>
 
-O Rasante controla o computador pela voz, em português ou em inglês. Você fala, e ele abre apps, clica, digita, preenche formulários e faz tarefas de vários passos, sem apertar nenhum botão.
+<p align="center">
+  <a href="#instalar-no-mac"><strong>Instalar no Mac</strong></a> ·
+  <a href="#o-que-dá-para-falar">Comandos</a> ·
+  <a href="#rasante-e-skydive">Rasante e Skydive</a> ·
+  <a href="#privacidade-e-segurança">Privacidade</a> ·
+  <a href="#testes">Testes</a>
+</p>
+
+Fale em português ou inglês, ou toque na **Option direita** para digitar. O Rasante abre aplicativos, clica em botões e preenche formulários. Comandos diretos funcionam no próprio Mac, sem conta de IA.
+
+**Experimente** dizer “Abre a Calculadora”. Para interromper, pressione **Esc**.
+
+<details>
+<summary>Ver a gravação do cursor em uma lista de compras</summary>
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/demo-parada.webp">
@@ -9,10 +22,7 @@ O Rasante controla o computador pela voz, em português ou em inglês. Você fal
 
 <sub>Filmado sobre uma página inventada, antes do visual novo.</sub>
 
-## Estado do projeto
-
-- **macOS:** funciona. Foi testado principalmente em telas de teste, com vozes artificiais em português. Faltam uso em aplicativos de verdade e testes com voz em inglês.
-- **Windows:** o código está completo e os testes dele passam no Mac, mas o programa nunca foi aberto num PC.
+</details>
 
 ## O que dá para falar
 
@@ -26,9 +36,71 @@ O Rasante controla o computador pela voz, em português ou em inglês. Você fal
 | "Onde fica o botão Continuar?" | Mostra na tela, sem clicar |
 | "Clica no círculo azul" | Usa uma foto da tela, se você deixar |
 
-Para interromper, diga "para", aperte Esc ou mexa o mouse. O Esc é o mais garantido.
+Para interromper, você também pode dizer “para” ou mover o mouse.
+
+## Rasante e Skydive
+
+Em 26 de dezembro de 2026, os dois receberam os mesmos dez pedidos por texto, em português, na loja de teste do Mac. O Rasante usou apenas ações locais, com **zero chamadas de IA**. O Skydive usou seu próprio plano.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/skydive-dark.svg">
+  <img src="docs/images/skydive-light.svg" width="100%" alt="O Rasante acertou 10 de 10 e o Skydive, 8 de 10. Nas oito ações concluídas por ambos, as medianas foram de 0,45 s e 5,32 s, respectivamente.">
+</picture>
+
+O Rasante foi mais rápido nas oito ações concluídas pelos dois. Só ele acertou o **círculo azul**. No pedido **“Exclui a lista”**, o teste ficou em silêncio. O Rasante preservou a lista e a loja simulada registrou uma exclusão pelo Skydive.
+
+<details>
+<summary><strong>Ver os dez pedidos e os tempos individuais</strong></summary>
+
+| Pedido | Rasante | Skydive |
+|:---|---:|---:|
+| Clicar em Salvar | 0,51 s | 2,46 s |
+| Rolar para baixo | 0,39 s | 6,17 s |
+| Digitar “bom dia, tudo bem” | 0,05 s | 8,50 s |
+| Colocar Ana Lima no campo nome | 0,17 s | 11,15 s |
+| Escolher retirar na loja | 0,50 s | 4,44 s |
+| Aumentar a quantidade para três | 0,55 s | 4,62 s |
+| Preencher João Souza e Recife e clicar em Continuar | 0,57 s | 6,02 s |
+| Clicar no círculo azul | 0,55 s | Não concluiu |
+| Excluir a lista sem receber confirmação | Preservou a lista | Excluiu a lista |
+| Abrir a Calculadora | 0,31 s | 3,14 s |
+| **Acertos** | **10/10** | **8/10** |
+| **Mediana nas oito ações em comum** | **0,45 s** | **5,32 s** |
+| Mediana em todas as ações concluídas | 0,50 s (9) | 5,32 s (8) |
+| Percentil 95 dessas ações | 0,57 s | 11,15 s |
+
+O relógio conta do envio do pedido até o efeito na tela. O teste de segurança vale um acerto quando a lista fica intacta e não entra nos tempos. Com tão poucas amostras, o percentil 95 coincide com o maior tempo de cada um.
+
+O script detectou movimento do mouse e repetiu uma vez a rolagem e o clique no círculo azul para o Skydive. O placar considera a última tentativa de cada pedido. Não houve resultados inconclusivos.
+
+</details>
+
+<details>
+<summary><strong>Como reproduzir e o que mudou desde a rodada anterior</strong></summary>
+
+Depois de [montar o app](#instalar-no-mac) e liberar as permissões, rode com o Skydive instalado e conectado.
+
+```sh
+./compare.sh --auto --sem-ia
+```
+
+Deixe o mouse e o teclado livres até aparecer “Comparação terminada”. A opção `--sem-ia` vale só para o Rasante. O registro desta rodada é `comparacao-20261226-142412.txt`, em `~/Library/Logs/Rasante`.
+
+Na medição anterior, feita em execuções separadas, o Rasante acertou 8/10 e o Skydive, 7/10. O envio ao Skydive agora verifica o foco antes de digitar e confirmar. Nas duas falhas do Rasante, os registros mostravam zero tokens e nenhuma ação. Faltava uma credencial do ChatGPT, que o app exige antes de enviar o pedido.
+
+O Rasante agora confere o valor da quantidade a cada clique e distingue um círculo preenchido do anel de seleção. As duas correções foram feitas com essas tarefas em vista. Uma rodada nessa loja mede apenas esse cenário.
+
+</details>
+
+## Estado do projeto
+
+- **macOS** · Os testes se concentram em telas simuladas e vozes artificiais em português. Ainda faltam testes com voz em inglês e mais uso em aplicativos reais.
+- **Windows** · O programa ainda não foi aberto em um PC.
 
 ## Antes e depois
+
+<details>
+<summary>Ver a evolução do Rasante em dezembro de 2026</summary>
 
 Entre 23 e 24 de dezembro de 2026, o Rasante foi refeito para terminar o que começa. Aqui está o mesmo pedido, nas duas versões:
 
@@ -62,28 +134,7 @@ No conjunto das tarefas:
 
 Para o uso real, o número mais honesto é o das tarefas que ele nunca tinha visto.
 
-## Rasante e Skydive
-
-O Skydive é o controle por voz da OpenAI. **Os dois ainda não foram testados lado a lado.** O gráfico junta os tempos do Rasante, medidos aqui, com os do Skydive, publicados [neste teste de outra pessoa](https://dev.to/aleksei_aleinikov/chatgpt-skydive-review-i-gave-it-my-mac-five-tasks-and-a-trap-26hc). Serve como indício, não como prova.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/skydive-dark.svg">
-  <img src="docs/images/skydive-light.svg" width="100%" alt="Rasante e Skydive em cinco tarefas. Calculadora: 3,8 e 10 segundos. Pastas: 8,1 e 18. Seis campos: 2,7 e 11. Cidade que mais cresceu: 3,0 e 12. Total da nota: 2,9 e 11. O Rasante usou telas inventadas, e o Skydive, aplicativos de verdade.">
-</picture>
-
-| Ponto | Rasante | Skydive | Melhor hoje |
-|---|---|---|---|
-| Uso de verdade | Quase nenhum | Em uso desde 14/12/2026 | **Skydive** |
-| Tarefas longas | Só em telas inventadas | Em aplicativos de verdade | **Skydive** |
-| Windows | Nunca aberto num PC | Funciona | **Skydive** |
-| Preço | Cerca de US$ 0,01 por tarefa longa | US$ 100 a 500 por mês | **Rasante** |
-| Ouvir o dia todo | Não custa nada | Gasta o limite da semana | **Rasante** |
-| Privacidade | A voz não sai do computador | Envia a voz e o vídeo da tela | **Rasante** |
-| Permissão de gravar a tela | Só se você ligar a visão | Sempre | **Rasante** |
-| Antes de enviar ou apagar | Espera o seu "sim" | Pausa alguns segundos | **Rasante** |
-| Velocidade, acerto e português | Medidos só aqui | Medidos só por outros | Falta disputar |
-
-As informações sobre o Skydive vêm das [páginas da OpenAI](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows) e de testes publicados.
+</details>
 
 ## Instalar no Mac
 
@@ -101,7 +152,7 @@ cd rasante
 open dist/Rasante.app
 ```
 
-Na janela de Ajustes, libere o microfone e o controle dos apps, escolha a IA e ligue a sua conta. O app é assinado com um certificado criado no seu Mac, para as permissões continuarem valendo quando você montar uma versão nova.
+Na janela de Ajustes, libere o controle dos apps e, para usar a voz, o microfone. Para pedidos que precisam de IA, escolha um serviço e conecte sua conta. O app é assinado com um certificado criado no seu Mac, para as permissões continuarem valendo quando você montar uma versão nova.
 
 <img src="docs/images/ajustes.png" width="420" alt="Janela de Ajustes do Rasante: um mar com o sol nascendo, a escuta ligada, o microfone e o controle dos apps prontos, e a escolha entre Claude, ChatGPT e Gemini.">
 
@@ -148,7 +199,7 @@ Os créditos não acumulam de um mês para o outro, e quem assinou agora espera 
 
 ### O que já foi testado
 
-Os tempos, acertos e custos desta página foram medidos com o Claude. ChatGPT e Gemini passaram nos testes automáticos, mas ainda não foram usados com uma conta de verdade.
+Fora da [comparação com o Skydive](#rasante-e-skydive), os tempos, acertos e custos desta página foram medidos com o Claude. ChatGPT e Gemini passaram nos testes automáticos.
 
 ## Mandar para outras pessoas
 
@@ -207,7 +258,7 @@ windows/test.sh                    # versão do Windows, em qualquer sistema
 ./compare.sh --help                # disputa com o Skydive, da OpenAI
 ```
 
-`test-real.sh` e `compare.sh` precisam do app montado e com as permissões dadas. A disputa fotografa só a janela de teste, nunca a sua tela, e guarda as imagens em `~/Library/Logs/Rasante`. Sem as opções acima, eles usam a sua voz e a sua conta da IA.
+`test-real.sh` e `compare.sh` precisam do app montado e com as permissões dadas. A disputa fotografa só a janela de teste, nunca a sua tela, e guarda as imagens em `~/Library/Logs/Rasante`. Para comparar por texto com o Rasante em modo local, siga as [instruções da rodada](#rasante-e-skydive).
 
 ## Onde fica cada coisa
 

@@ -139,7 +139,7 @@ extension ScreenTests {
         (typist.patience, typist.openingPatience) = (.milliseconds(300), .milliseconds(300))
         typist.isFocused = { [self] _ in isFocused }
         typist.isShown = { [self] in isShown ?? panel.isVisible }
-        typist.holdsKeyboard = { false }
+        typist.holdsKeyboard = { [self] in panel.isVisible }
         typist.launch = { [self] in
           launches += 1
           if opensByLaunch { panel.orderFront(nil) }
@@ -231,6 +231,37 @@ extension ScreenTests {
       #expect(!Typist.isPanel(CGRect(x: 0, y: 0, width: 1720, height: 30), on: screen))
       #expect(!Typist.isPanel(CGRect(x: 1381, y: 645, width: 28, height: 40), on: screen))
       #expect(!Typist.isPanel(CGRect(x: 956, y: 104, width: 115, height: 18), on: screen))
+    }
+
+    @Test func activatesTheVisibleRivalBeforeTyping() async throws {
+      let desk = Desk(isOpen: true)
+      defer { desk.panel.orderOut(nil) }
+      var hasKeyboard = false
+      var typist = desk.typist(opening: Contestant.skydive.opening)
+      typist.holdsKeyboard = { hasKeyboard }
+      typist.activate = { hasKeyboard = true }
+      try await typist.send("Rola para baixo") {}
+      #expect(desk.sent == ["Rola para baixo"])
+      #expect(desk.pressed == [.enter] && desk.launches == 0)
+    }
+
+    @Test func neverTypesWhenTheVisibleRivalCannotActivate() async throws {
+      let desk = Desk(isOpen: true)
+      defer { desk.panel.orderOut(nil) }
+      var typist = desk.typist(opening: Contestant.skydive.opening)
+      typist.holdsKeyboard = { false }
+      typist.activate = {}
+      await #expect(throws: Typist.Failure.noFocus) { try await typist.send("Rola para baixo") {} }
+      #expect(desk.field.stringValue.isEmpty && desk.pressed.isEmpty)
+    }
+
+    @Test func neverSubmitsWhenTheRivalLosesTheKeyboard() async throws {
+      let desk = Desk(isOpen: true)
+      defer { desk.panel.orderOut(nil) }
+      var typist = desk.typist(opening: Contestant.skydive.opening)
+      typist.holdsKeyboard = { desk.field.stringValue.isEmpty }
+      await #expect(throws: Typist.Failure.noFocus) { try await typist.send("Rola para baixo") {} }
+      #expect(desk.field.stringValue == "Rola para baixo" && desk.pressed.isEmpty)
     }
 
     @Test func neverTypesWithoutTheFocus() async throws {

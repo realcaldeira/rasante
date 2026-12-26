@@ -239,6 +239,12 @@ extension ScreenTests {
       try await photo("pergunta")
       bubble.answerQuestion(false)
       _ = await answer.value
+      let request = Task { await bubble.readRequest("O que você quer fazer?") }
+      while !bubble.isTyping { await Task.yield() }
+      try await photo("escrevendo")
+      let editor = try #require(bubble.panel.firstResponder as? NSTextView)
+      editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+      #expect(await request.value == nil)
       bubble.panel.orderOut(nil)
     }
   }

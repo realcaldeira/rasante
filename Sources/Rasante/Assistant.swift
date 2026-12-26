@@ -4,6 +4,14 @@ import os
 import RasanteCore
 import RasanteMac
 
+private struct LocalOnly: Brain, LocalizedError {
+  var errorDescription: String? { tr("Este pedido precisa de IA. A prova usa só ações locais.", "This request needs AI. The test uses local actions only.") }
+
+  func plan(for request: BrainRequest) -> AsyncThrowingStream<PlanLine, Error> {
+    AsyncThrowingStream { $0.finish(throwing: self) }
+  }
+}
+
 /// Com a escuta ligada, faz o que você vai falando. O botão na barra de menus liga e desliga; "para", Esc ou a sua mão
 /// no mouse interrompem. Um toque em Option direita abre a caixa para escrever.
 @MainActor final class Assistant: NSObject, NSApplicationDelegate {
@@ -30,7 +38,11 @@ import RasanteMac
     await bubble.avoid(point)
     if Preferences.showsCursor { await guide.point(at: point) }
   }, canvas: board, sight: Sight(isOn: { Preferences.seesScreen }, turnOn: { Preferences.openEyes() }))
-  private lazy var conversation = Conversation(parser: parser, hands: hands, brain: ChosenBrain { [accounts] in accounts.brain(for: Preferences.choice) }, display: bubble)
+  private let localOnly = CommandLine.arguments.contains("--background") && CommandLine.arguments.contains("--sem-ia")
+  private lazy var conversation = Conversation(parser: parser, hands: hands, brain: ChosenBrain { [accounts, localOnly] in
+    if localOnly { return LocalOnly() }
+    return accounts.brain(for: Preferences.choice)
+  }, display: bubble)
 
   /// A escuta que está de pé. nil com o botão desligado.
   private var hearing: Task<Void, Never>? {
@@ -125,9 +137,9 @@ import RasanteMac
     settings.signIn = { [weak self] in await self?.enter($0) }
     settings.signOut = { [weak self] in await self?.leave($0) }
     settings.saveKey = { KeyVault.save($0, for: $1) }
-    settings.readAccount = { [accounts] in await accounts.credential(for: $0) }
+    if !localOnly { settings.readAccount = { [accounts] in await accounts.credential(for: $0) } }
     settings.refresh()
-    settings.refreshAccount()
+    if !localOnly { settings.refreshAccount() }
     Task { await followVoice() }
     listener.onVoice = { [weak self] in self?.voiceBegan() }
     listener.onPreview = { [conversation] in conversation.preview($0) }
@@ -308,6 +320,7 @@ import RasanteMac
   private func getReady() {
     bubble.lookAround()
     readLabels()
+    guard !localOnly else { return }
     if let readyAt, .now - readyAt < .seconds(30) { return }
     readyAt = .now
     let provider = settings.choice.provider

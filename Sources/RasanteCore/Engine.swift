@@ -532,6 +532,7 @@ public struct Engine: Sendable {
 
   /// nil quando o que falta da frase não precisa do modelo.
   public func anticipate(_ heard: Heard, after headStart: HeadStart? = nil, recent: [String] = [], labels: [String] = []) -> EarlyRequest? {
+    if CounterAdjustment(heard) != nil { return nil }
     if let rest = parser.rest(of: heard, after: headStart?.handed ?? []), parser.chase(in: rest) != nil || !parser.needsModel(rest, labels: labels) || rest.readings.contains(where: { parser.isOnlyAPlace($0.text) }) { return nil }
     return EarlyRequest(heard, plan: Task {
       // Se este plano for dispensado, o que já está sendo feito continua: por isso não é finished().
@@ -565,6 +566,8 @@ public struct Engine: Sendable {
       }
       if followUps.isEmpty, !isUnsure(progress) {
         try await waitOut(followUps)
+        if progress.history.isEmpty, let adjustment = CounterAdjustment(heard),
+           let result = try await adjust(adjustment, followUps: followUps) { return result }
         let (steps, screen) = try await whatIsLeft(of: heard, after: progress, early: followUps.hasPaused ? nil : early)
         if let outcome = try await runDirectly(steps, of: heard, on: screen, early: early, progress: &progress, followUps: followUps) { return outcome }
         seen = screen
@@ -582,6 +585,28 @@ public struct Engine: Sendable {
   private func unseen(_ description: String) async throws -> String {
     guard await hands.canSee() else { throw UnconfirmedEffect() }
     return description + Self.unseen
+  }
+
+  private func adjust(_ adjustment: CounterAdjustment, followUps: FollowUps) async throws -> Outcome? {
+    var screen = try await hands.snapshot()
+    guard var current = adjustment.read(screen) else { return nil }
+    let distance = (adjustment.target - current.value) * adjustment.direction
+    guard (0...10).contains(distance) else { return nil }
+    let app = FrontApp(id: screen.appID, name: screen.appName)
+    for _ in 0..<distance {
+      guard followUps.isQuiet else { return .cancelled }
+      guard current.button.isEnabled else { throw UnconfirmedEffect() }
+      switch try await attempt(.clickRef(current.button.ref), on: screen, in: app, isRetry: true) {
+      case .ended(let outcome): return outcome
+      case .stale, .different: throw UnconfirmedEffect()
+      case .performed, .unseen: break
+      }
+      let next = try await settledScreen(after: screen)
+      guard next.appID == app.id, next.windowTitle == screen.windowTitle, let updated = adjustment.read(next),
+            updated.value == current.value + adjustment.direction else { throw UnconfirmedEffect() }
+      (screen, current) = (next, updated)
+    }
+    return .done("")
   }
 
   private static func isUnseen(_ history: [String]) -> Bool { history.last?.hasSuffix(unseen) ?? false }

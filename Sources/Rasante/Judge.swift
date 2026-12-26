@@ -442,6 +442,10 @@ struct ContestTask: Sendable {
       // Sem a janela de ajustes, que cobriria a de teste.
       // O que ele entendeu fica num arquivo ao lado do resultado: sem isso, não se sabe se errou de ouvido ou de cabeça.
       setup.arguments = mode == .voice ? ["--background", "--heard", heardFile.path] : ["--background"]
+      if CommandLine.arguments.contains("--sem-ia") {
+        setup.arguments.append("--sem-ia")
+        print("Rasante: somente ações locais, sem IA.")
+      }
       rival = try? await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: setup)
     }
     arena.reset()

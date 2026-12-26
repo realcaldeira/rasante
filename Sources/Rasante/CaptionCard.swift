@@ -35,45 +35,59 @@ struct CaptionStage: View {
 
   var body: some View {
     CaptionCard(caption: model.caption, model: model)
-      .scaleEffect(model.isShown || reducesMotion ? 1 : 0.9, anchor: UnitPoint(model.corner))
-      .blur(radius: model.isShown || reducesMotion ? 0 : 6)
+      .scaleEffect(model.isShown || reducesMotion ? 1 : 0.94, anchor: UnitPoint(model.corner))
+      .blur(radius: model.isShown || reducesMotion ? 0 : 3)
       .opacity(model.isShown ? 1 : 0)
       .animation(reducesMotion ? nil : .spring(duration: 0.32, bounce: 0.16), value: model.caption)
-      .animation(model.isShown ? .spring(duration: 0.34, bounce: 0.24) : .smooth(duration: 0.16), value: model.isShown)
+      .animation(reducesMotion ? nil : model.isShown ? .spring(duration: 0.36, bounce: 0.18) : .smooth(duration: 0.14), value: model.isShown)
       .padding(Self.margin)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: model.corner)
   }
 }
 
 struct CaptionCard: View {
-  static let textWidth = 400.0
+  static let textWidth = 394.0
   private static let mostWords = 34
   let caption: Caption
   /// nil quando é só para medir.
   var model: CaptionModel?
 
+  @Environment(\.accessibilityReduceMotion) private var reducesMotion
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+
   var body: some View {
-    HStack(alignment: .top, spacing: 13) {
-      if caption.look != .notice { glyph.frame(width: 26, height: 26).transition(.blurReplace) }
-      VStack(alignment: .leading, spacing: 7) {
+    let writing = caption.look == .writing
+    let shape = RoundedRectangle(cornerRadius: caption.needsYou ? 22 : 27, style: .continuous)
+    HStack(alignment: caption.needsYou && !caption.text.isEmpty ? .top : .center, spacing: 12) {
+      if caption.look == .done {
+        Tick().transition(.opacity)
+      } else {
+        Horizon(look: caption.look, level: model?.isShown == true ? model?.level : nil)
+          .frame(width: 28, height: 28)
+      }
+      VStack(alignment: .leading, spacing: 6) {
         ForEach(Array(caption.text.split(separator: "\n").enumerated()), id: \.offset) { _, line in words(line) }
         if let step = caption.step {
           Text(step).font(.system(size: 14, weight: .medium)).foregroundStyle(Sea.foam).lineLimit(2)
             .frame(maxWidth: Self.textWidth, alignment: .leading).fixedSize()
-            .contentTransition(.opacity).transition(.blurReplace)
+            .contentTransition(.opacity).transition(.opacity)
         }
-        if caption.look == .question { buttons.padding(.top, 5) }
-        if caption.look == .writing { field.padding(.top, 3) }
+        if caption.look == .question { buttons.padding(.top, 6) }
+        if writing { field }
+      }
+      if caption.look == .heard {
+        VoiceBars(level: model?.isShown == true ? model?.level : nil).transition(.opacity)
       }
     }
-    .padding(.horizontal, 20)
-    .padding(.vertical, 16)
+    .padding(.leading, 13)
+    .padding(.trailing, writing ? 13 : 18)
+    .padding(.vertical, caption.look == .question ? 15 : 12)
     .background {
-      let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-      shape.fill(LinearGradient(colors: [Color(red: 0.05, green: 0.25, blue: 0.31), Color(red: 0.02, green: 0.12, blue: 0.155)], startPoint: .top, endPoint: .bottom).opacity(0.97))
-        .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
-      Tide(look: caption.look, level: model?.level).clipShape(shape)
-      shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.32), .white.opacity(0.07)], startPoint: .top, endPoint: .bottom))
+      shape.fill(Color(white: 0.085).opacity(opaque ? 1 : 0.965))
+        .shadow(color: .black.opacity(0.32), radius: 12, y: 6)
+        .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
+      shape.fill(LinearGradient(colors: [.white.opacity(0.07), .clear], startPoint: .top, endPoint: .bottom))
+      shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.09)], startPoint: .top, endPoint: .bottom))
     }
     .environment(\.colorScheme, .dark)
   }
@@ -84,24 +98,13 @@ struct CaptionCard: View {
     return WordFlow(maxWidth: Self.textWidth) {
       if first > 0 { Text("…") }
       ForEach(Array(all.enumerated().dropFirst(first)), id: \.offset) { _, word in
-        Text(word).contentTransition(.opacity).transition(.blurReplace.combined(with: .offset(y: 7)))
+        Text(word).contentTransition(.opacity).transition(reducesMotion ? AnyTransition.opacity : .opacity.combined(with: .offset(y: 4)))
       }
     }
-    .font(.system(size: 19, weight: .medium))
+    .font(.system(size: 16, weight: .medium))
     .foregroundStyle(.white)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(String(line))
-  }
-
-  @ViewBuilder private var glyph: some View {
-    switch caption.look {
-    case .heard: VoiceBars(level: model?.level)
-    case .working: FlyingArrow()
-    case .done: Tick()
-    case .question: Greeting(symbol: "hand.raised.fill")
-    case .writing: Greeting(symbol: "pencil")
-    case .notice: EmptyView()
-    }
   }
 
   private var buttons: some View {
@@ -112,45 +115,60 @@ struct CaptionCard: View {
   }
 
   private var field: some View {
-    Group {
-      if let model { FieldHolder(field: model.field) } else { Color.clear }
+    HStack(spacing: 10) {
+      Group {
+        if let model { FieldHolder(field: model.field) } else { Color.clear }
+      }
+      .frame(width: 300, height: 24)
+      Image(systemName: "return")
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(.white.opacity(0.86))
+        .frame(width: 29, height: 23)
+        .background(.white.opacity(0.1), in: .rect(cornerRadius: 7))
+        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.13)) }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
-    .frame(width: Self.textWidth - 24, height: 24)
-    .padding(.horizontal, 12)
-    .padding(.vertical, 8)
-    .background(.white.opacity(0.1), in: .rect(cornerRadius: 12))
+    .frame(height: 28)
   }
 }
 
-private struct Tide: View {
+private struct Horizon: View {
   let look: Caption.Look, level: VoiceLevel?
   @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
-  private var color: Color {
-    switch look {
-    case .question, .writing: Sea.ember
-    case .done: Sea.mint
-    default: Color(red: 0.16, green: 0.56, blue: 0.65)
-    }
-  }
-
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1 / 60, paused: reducesMotion || level == nil)) { timeline in
-      let time = reducesMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-      Canvas { context, size in
-        let voice = look == .heard ? level?.current ?? 0 : 0, pace = look == .working ? 2.1 : 1
-        for (rest, reach, length, speed, strength) in [(9.0, 13.0, 47.0, 1.5, 0.26), (5.0, 9.0, 33.0, 2.3, 0.34)] {
-          var water = Path()
-          water.move(to: CGPoint(x: 0, y: size.height))
-          for x in stride(from: 0, through: size.width + 4, by: 4) {
-            let sway = 0.7 * sin(x / length - time * speed * pace) + 0.3 * sin(x / (length * 0.45) - time * speed * pace * 1.7 + rest)
-            water.addLine(to: CGPoint(x: x, y: size.height - rest - reach * 0.7 * voice - (1.6 + reach * 0.42 * voice) * sway))
+    let working = look == .working
+    let still = reducesMotion || level == nil || (!working && look != .heard)
+    TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { timeline in
+      let time = still ? 0 : timeline.date.timeIntervalSinceReferenceDate * (working ? 3.5 : 1.8)
+      let voice = !still && look == .heard ? level?.current ?? 0 : 0
+      ZStack {
+        Circle().fill(LinearGradient(colors: [.indigo, .pink, Sea.sun], startPoint: .topLeading, endPoint: .bottom))
+        Circle().fill(LinearGradient(colors: [.white, Sea.sun], startPoint: .top, endPoint: .bottom))
+          .frame(width: 15, height: 15)
+          .offset(y: -1 + 2 * sin(time) - 3 * voice)
+          .shadow(color: Sea.sun, radius: 4)
+        Canvas { context, size in
+          for layer in 0..<3 {
+            let depth = Double(layer)
+            var wave = Path()
+            wave.move(to: CGPoint(x: 0, y: size.height))
+            for x in stride(from: 0.0, through: size.width, by: 1) {
+              let phase = x * 0.19 + depth * 2 - time * (1 + depth * 0.3)
+              wave.addLine(to: CGPoint(x: x, y: 15 + depth * 3 + (2 + voice * 2) * sin(phase)))
+            }
+            wave.addLine(to: CGPoint(x: size.width, y: size.height))
+            wave.closeSubpath()
+            let colors: [Color] = [.cyan, .blue, .indigo]
+            context.fill(wave, with: .color(colors[layer].opacity(0.86)))
           }
-          water.addLine(to: CGPoint(x: size.width, y: size.height))
-          water.closeSubpath()
-          context.fill(water, with: .color(color.opacity(strength)))
         }
+        Circle().strokeBorder(.white.opacity(0.24))
       }
+      .clipShape(Circle())
+      .shadow(color: .blue.opacity(0.32), radius: 5, y: 1)
+      .scaleEffect(1 + 0.07 * voice)
     }
     .accessibilityHidden(true)
   }
@@ -174,17 +192,6 @@ private struct Tick: View {
   }
 }
 
-private struct Greeting: View {
-  let symbol: String
-  @State private var arrivals = 0
-
-  var body: some View {
-    Image(systemName: symbol).font(.system(size: 20, weight: .semibold)).foregroundStyle(Sea.warmth)
-      .symbolEffect(.wiggle, options: .nonRepeating, value: arrivals)
-      .onAppear { arrivals += 1 }
-  }
-}
-
 /// O campo de texto do AppKit, que recebe o teclado assim que aparece.
 private struct FieldHolder: NSViewRepresentable {
   let field: NSTextField
@@ -197,32 +204,23 @@ private struct FieldHolder: NSViewRepresentable {
 private struct VoiceBars: View {
   let level: VoiceLevel?
 
-  var body: some View {
-    TimelineView(.animation(minimumInterval: 1 / 60)) { timeline in
-      let time = timeline.date.timeIntervalSinceReferenceDate, voice = level?.current ?? 0
-      HStack(spacing: 3.5) {
-        ForEach(0..<4, id: \.self) { index in
-          let sway = 0.72 + 0.28 * sin(time * 9 + Double(index) * 1.7)
-          Capsule().fill(Sea.warmth).frame(width: 4, height: 5 + 19 * voice * sway)
-        }
-      }
-      .frame(width: 26, height: 26)
-    }
-  }
-}
-
-/// A seta do cursor, em voo, enquanto ele trabalha.
-private struct FlyingArrow: View {
   @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1 / 60, paused: reducesMotion)) { timeline in
-      let time = reducesMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-      Path(Guide.arrow).applying(CGAffineTransform(translationX: 25, y: 11).scaledBy(x: 0.68, y: 0.68).rotated(by: 1.75).scaledBy(x: 1, y: -1))
-        .fill(Sea.warmth)
-        .rotationEffect(.degrees(6 * sin(time * 3.4)))
-        .offset(x: 2 * sin(time * 2.3), y: 2.5 * cos(time * 3.4))
+    let still = reducesMotion || level == nil
+    TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { timeline in
+      let time = still ? 0 : timeline.date.timeIntervalSinceReferenceDate
+      let voice = still ? 0.5 : level?.current ?? 0
+      HStack(spacing: 2) {
+        ForEach(0..<5, id: \.self) { index in
+          let sway = 0.78 + 0.22 * sin(time * 9 + Double(index) * 1.7)
+          let reach = 18.0 - 6 * abs(Double(index) - 2)
+          Capsule().fill(.white).frame(width: 2.5, height: 4 + reach * voice * sway)
+        }
+      }
+      .frame(width: 22, height: 24)
     }
+    .accessibilityHidden(true)
   }
 }
 
