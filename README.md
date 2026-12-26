@@ -6,6 +6,11 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/realcaldeira/rasante/releases/download/v0.3/Rasante-Mac.dmg"><img src="docs/images/download-mac.svg" width="365" alt="Baixar o Rasante para Mac com chip Apple e macOS 26 ou posterior"></a><br>
+  <sub>v0.3 · DMG de 3,2 MB · <a href="https://github.com/realcaldeira/rasante/releases/tag/v0.3">Notas e SHA-256</a></sub>
+</p>
+
+<p align="center">
   <a href="#instalar-no-mac"><strong>Instalar no Mac</strong></a>　·　
   <a href="#o-que-dá-para-falar">Comandos</a>　·　
   <a href="#privacidade-e-segurança">Privacidade</a>　·　
@@ -15,12 +20,16 @@
 
 ## Instalar no Mac
 
-**Recebeu o arquivo `Rasante-Mac.dmg`?** Em um Mac com chip Apple e macOS 26 ou posterior, abra o arquivo e arraste o Rasante para **Aplicativos**. Abra o app por essa pasta. Se o Mac exibir um aviso de verificação, confira a origem do arquivo e consulte o guia **Leia primeiro** que acompanha o pacote.
+Você precisa de um **Mac com chip Apple** e **macOS 26 ou posterior**. Para baixar, entre no GitHub com uma conta que tenha acesso a este repositório privado.
 
-**Chegou pelo GitHub?** Ainda não há instalador publicado aqui. Você pode montar o Rasante no seu Mac com o Xcode.
+1. [Baixe o instalador](https://github.com/realcaldeira/rasante/releases/download/v0.3/Rasante-Mac.dmg) e abra o arquivo `Rasante-Mac.dmg`.
+2. Arraste **Rasante** para **Applications** (Aplicativos).
+3. Abra o Rasante pela pasta **Aplicativos** e siga os [primeiros passos](#primeiro-comando).
+
+O app usa uma assinatura local e não foi notarizado pela Apple. Se o macOS mostrar um aviso de verificação, confira a origem do arquivo e consulte o guia **Leia primeiro** dentro do DMG.
 
 <details>
-<summary><strong>Ver os comandos de instalação</strong></summary>
+<summary><strong>Prefiro compilar a partir do código-fonte</strong></summary>
 
 Use macOS 26 ou posterior e Xcode com Swift 6.2 ou posterior. Abra o Terminal e execute uma linha por vez.
 
