@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 118" width="1000" height="118" role="img" aria-label="Sol sobre o mar">
+  <defs>
+    <linearGradient id="dusk" x2="0" y2="1">
+      <stop stop-color="#232e65"/><stop offset=".38" stop-color="#886db2"/><stop offset=".64" stop-color="#ffa78c"/><stop offset="1" stop-color="#2e3668"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#fff4b5"/><stop offset=".38" stop-color="#ffbb79" stop-opacity=".73"/><stop offset="1" stop-color="#ff8973" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="frame"><rect width="1000" height="118" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1000" height="118" fill="url(#dusk)"/>
+    <ellipse cx="500" cy="74" rx="265" ry="73" fill="url(#glow)"/>
+    <circle cx="500" cy="74" r="33" fill="#fff1c5"/>
+    <path fill="#645b9d" d="M0 74h1000v44H0z"/>
+    <path fill="#ffbd95" d="M330 74h344l-190 4 67 2-115 2 43-4zm115 12 104-2-32 4-64 1zm21 9 79-3-28 4zm21 7 36-2-6 3z"/>
+    <path fill="#564681" d="M0 32Q105 17 275 52T450 77L0 89ZM550 76Q630 36 720 46T1000 27V82Z"/>
+    <path fill="#272d63" d="M0 18Q114 21 203 66T413 91L0 106ZM616 89Q704 72 769 50T1000 5V102Z"/>
+    <path fill="#101937" d="M0 49Q143 47 238 84T470 118H0ZM545 118Q722 95 832 62T1000 58V118Z"/>
+    <path fill="none" stroke="#2b2750" stroke-width="2" stroke-linecap="round" d="M562 32q7-1 12 4 2-6 11-8m-35 14q5 0 8 3 2-4 7-6"/>
+  </g>
+</svg>
