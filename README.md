@@ -20,7 +20,7 @@
 
 ## Instalar no Mac
 
-Você precisa de um **Mac com chip Apple** e **macOS 26 ou posterior**. Para baixar, entre no GitHub com uma conta que tenha acesso a este repositório privado.
+Você precisa de um **Mac com chip Apple** e **macOS 26 ou posterior**.
 
 1. [Baixe o instalador](https://github.com/realcaldeira/rasante/releases/download/v0.3/Rasante-Mac.dmg) e abra o arquivo `Rasante-Mac.dmg`.
 2. Arraste **Rasante** para **Applications** (Aplicativos).
@@ -265,6 +265,10 @@ Em **Ajustes → Preferências**, ative **Mostrar o cursor** para acompanhar os 
   <a href="docs/RESULTS.md">Resultados completos</a>　·　
   <a href="docs/DEVELOPMENT.md">Desenvolvimento e testes</a>　·　
   <a href="docs/DEVELOPMENT.md#mandar-para-outras-pessoas">Criar pacotes</a>
+</p>
+
+<p align="center">
+  <sub>Código sob a <a href="LICENSE">licença MIT</a>. Um dos modelos de voz do Windows, baixado à parte, <a href="docs/DEVELOPMENT.md#montar-para-o-windows">não permite uso comercial</a>.</sub>
 </p>
 
 <img src="docs/images/horizon.svg" width="100%" alt="">
